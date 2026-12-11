@@ -1,8 +1,10 @@
 name: CI
 
+# Every branch is checked on each push, so a change is tested before it
+# reaches main, not after.
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "**" ]
   pull_request:
     branches: [ "main" ]
 
