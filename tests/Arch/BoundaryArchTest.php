@@ -2,8 +2,8 @@
 
 arch('controllers do not depend on infrastructure')
     ->expect('Modules\*\Http\Controllers')
-    ->toNotUse('Modules\*\Infrastructure');
+    ->not->toUse('Modules\*\Infrastructure');
 
 arch('domain does not depend on infrastructure or http')
     ->expect('Modules\*\Domain')
-    ->toNotUse(['Modules\*\Infrastructure', 'Modules\*\Http']);
+    ->not->toUse(['Modules\*\Infrastructure', 'Modules\*\Http']);
