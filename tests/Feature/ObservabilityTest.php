@@ -47,3 +47,17 @@ it('returns healthy status on health check json route', function () {
 
     $response->assertStatus(200);
 });
+
+// The health check is public, for load balancers and uptime monitors, so
+// it says only whether the app is healthy. Which checks ran and what they
+// found (connection names, cache driver, queue state) is for operators:
+// php artisan health:list shows it.
+it('shows only the overall health status to the public', function () {
+    Http::fake(['api.stripe.com*' => Http::response('', 200)]);
+
+    $response = getJson('/api/v1/health');
+
+    $response->assertOk()->assertExactJsonStructure(['status', 'checked_at']);
+    expect($response->json('status'))->toBeIn(['ok', 'failing'])
+        ->and($response->getContent())->not->toContain('checkResults');
+});
