@@ -19,6 +19,10 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A9.4 tenant admin makes super admin | Fixed | fix(security): stop tenant admins from creating super admins |
 | F-A1.1 / F-A1.2 / F-A7.1 deps | Fixed (0 advisories) | chore(deps): composer update within existing constraints |
 | Boundary break in webhook controller | Fixed | fix(webhooks): move event recording out of the controller |
+| F-A4.1 RLS switch any SQL can turn on | Fixed (his choice: separate database login) | fix(tenant): run cross-tenant work on a separate database login |
+| F-A8.1 tests run with RLS off | Fixed for requests and jobs; test setup still runs as the system login | same commit, plus chore: set up the app and system database logins in CI and Docker |
+| F-A8.3 Stripe payment webhooks lost | Fixed | fix(webhooks): find the payment for a Stripe webhook under the tenant rules |
+| BindTenantContextTest broken by the UUID check | Fixed | test: give BindTenantContextTest a UUID tenant id |
 
 ## Still failing on purpose
 
@@ -26,10 +30,17 @@ Each fix is its own commit with a test that failed before and passes after, unle
 
 ## Waiting on a decision
 
-- RLS bypass design and the webhook job under RLS (F-A4.1, F-A8.1, F-A8.3)
 - Role matrix for invoices, credit notes, subscriptions, webhook config, audit log, and whether super admins manage users (F-A9.3)
 - Wiring the billing workflow: listeners, outbox, commands, schedule (F-A10.1)
 - Subdomain tenants: slug lookup or drop it; tenant status checks (F-A3.4, F-A8.4)
 - Module boundary rule (F-A10.4)
 - Invoice PDFs: add the S3 adapter or default to the local disk (F-A2.2)
 - Stripe SDK major bump, Docker setup, Redis client default (F-A7.2, F-A10.5, F-A2.5)
+
+## How the two database logins work
+
+- `DB_USERNAME` is the app's login. It only reads and writes rows, and row level security always applies to it. The policies compare `tenant_id` with `omnibill.current_tenant_id` and nothing else.
+- `DB_SYSTEM_USERNAME` is the system login, used by the `pgsql_system` connection. It owns the tables, runs migrations (`php artisan migrate --database=pgsql_system`) and runs `PostgresRlsManager::executeBypassed()` callbacks. It has `BYPASSRLS` and should not be a superuser in production.
+- Tests on PostgreSQL log in as the system login and run each request and queued job as the app's role (`DB_TEST_APP_ROLE`), so the tenant rules apply to them.
+- Checked: full suite on PostgreSQL in the CI setup (fresh `postgres:15-alpine`, root made the system login), migrate and seed on a fresh Docker-style database, live login and 9 tenant endpoints as the app login, and signed Stripe webhooks through a real Redis queue worker (a known payment is processed; an unknown one is retried and stays unprocessed).
+- `invoice.payment_failed` still does nothing; that is part of wiring the billing workflow (F-A10.1).
