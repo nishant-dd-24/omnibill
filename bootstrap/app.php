@@ -8,6 +8,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Modules\Payment\Application\Console\Commands\OrchestrateDunningCommand;
+use Modules\Shared\Infrastructure\Console\DispatchOutboxEventsCommand;
 use Modules\Subscription\Application\Console\Commands\RenewSubscriptionsCommand;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -21,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Module commands live outside app/Console, so Laravel does not find them on its own.
         OrchestrateDunningCommand::class,
         RenewSubscriptionsCommand::class,
+        DispatchOutboxEventsCommand::class,
     ])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->api(prepend: [

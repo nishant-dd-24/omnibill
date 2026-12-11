@@ -15,3 +15,6 @@ Schedule::command('backup:run')->daily()->at('02:00');
 // Billing workflow: renew subscriptions whose period has ended, and retry failed payments.
 Schedule::command('omnibill:renew-subscriptions')->hourly()->withoutOverlapping();
 Schedule::command('omnibill:orchestrate-dunning')->dailyAt('03:00')->withoutOverlapping();
+
+// Outbox: hand recorded events (such as outbound webhooks) to the queues.
+Schedule::command('omnibill:dispatch-outbox')->everyMinute()->withoutOverlapping();
