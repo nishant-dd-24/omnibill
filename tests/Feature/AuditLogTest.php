@@ -4,7 +4,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Modules\Shared\Application\Services\AuditLogger;
 use Modules\Shared\Domain\Models\AuditLog;
-use RuntimeException;
 
 uses(RefreshDatabase::class);
 
