@@ -33,6 +33,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A10.1 part 3, outbound webhooks | Fixed | feat(webhooks): deliver signed billing webhooks to companies through the outbox |
 | F-A9.5 webhook URL could point at internal addresses (SSRF) | Fixed | same commit |
 | F-A3.4 / F-A8.4 subdomains and unchecked tenant ids (his choice: short names) | Fixed | feat(tenancy): find companies by short name and turn away closed ones |
+| F-A2.2 invoice PDFs never saved (his choice: add S3 support) | Fixed; checked live against an S3 test server | fix(invoice): save invoice PDFs to S3 and fail the job when a save fails |
 | F-A10.4 modules reaching into each other's models (his choice: keep the strict rule) | Fixed; the Subscription arch test passes unedited | test(arch): check that modules only use each other's services and events, then three refactor commits |
 
 ## Still failing on purpose
@@ -41,8 +42,8 @@ Nothing. Every test passes on SQLite and on PostgreSQL 15.
 
 ## Waiting on a decision
 
-- Invoice PDFs: add the S3 adapter or default to the local disk (F-A2.2)
 - Stripe SDK major bump, Docker setup, Redis client default (F-A7.2, F-A10.5, F-A2.5)
+- For Docker: the `minio/minio` image in `docker-compose.yml` is no longer on Docker Hub (its repository page returns 404 as of Dec 11, 2026), and nothing creates the `local-bucket` bucket.
 
 ## How the two database logins work
 
@@ -97,3 +98,10 @@ The rule in GEMINI.md, that modules talk only through application services and d
 - Where a module must not depend on another at all (Subscription may only use Shared and Tenant), it asks through a `Shared` contract that the other module implements: `FindCustomer`, `QueuesOutboundWebhooks`. Application code reaches the tenant rules through the `TenantDatabase` contract, not `PostgresRlsManager`.
 - Code that changes a module's own data moved into that module: the Stripe gateway into Payment, dunning into Invoice, recording a Stripe payment result into Payment (`RecordGatewayPaymentResult`), and subscription status changes behind `SubscriptionPaymentStatus`.
 - The Subscription module dispatches events with the `Event` facade, because its arch test does not allow the global `event()` helper.
+
+## How invoice PDFs are saved now
+
+- `league/flysystem-aws-s3-v3` is installed, so the `s3` disk works with MinIO or any S3-compatible store, set by the `AWS_*` values in `.env`.
+- `GenerateInvoicePdfJob` fails when the write does not succeed (the `s3` disk returns false instead of throwing), so the invoice never points at a missing file. The job tries 3 times, waiting 30 seconds and then 5 minutes.
+- The bucket has to exist; the app does not create it.
+- Checked live on Dec 11 against moto, an S3 test server: a rendered 2.4 KB PDF was saved and read back, and a missing bucket failed the job with no link saved.
