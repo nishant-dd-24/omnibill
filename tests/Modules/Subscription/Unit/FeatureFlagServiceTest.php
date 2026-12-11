@@ -5,8 +5,7 @@ use Illuminate\Support\Facades\Cache;
 use Modules\Subscription\Application\Services\CatalogService;
 use Modules\Subscription\Application\Services\FeatureFlagService;
 use Modules\Subscription\Domain\Models\Plan;
-use Modules\Tenant\Domain\Models\Tenant;
-use Modules\Tenant\Domain\Models\TenantPlanAssignment;
+use Modules\Tenant\Application\Services\TenantDirectory;
 use Tests\TestCase;
 
 uses(TestCase::class);
@@ -25,16 +24,14 @@ it('checks if tenant has feature', function () {
     // Fake the cache for CatalogService
     Cache::put('catalog:plans', Collection::make([$plan]));
 
-    $assignment = new TenantPlanAssignment(['plan_id' => 'plan-123']);
-
-    $tenant = new Tenant;
-    $tenant->id = 'tenant-123';
-    $tenant->setRelation('planAssignment', $assignment);
+    // The tenant is on plan-123.
+    $tenants = Mockery::mock(TenantDirectory::class);
+    $tenants->shouldReceive('planIdFor')->with('tenant-123')->andReturn('plan-123');
 
     $catalogService = new CatalogService;
-    $service = new FeatureFlagService($catalogService);
+    $service = new FeatureFlagService($catalogService, $tenants);
 
-    expect($service->hasFeature($tenant, 'advanced_reporting'))->toBeTrue();
-    expect($service->hasFeature($tenant, 'missing_feature'))->toBeFalse();
-    expect($service->getFeatureValue($tenant, 'max_users'))->toBe(5);
+    expect($service->hasFeature('tenant-123', 'advanced_reporting'))->toBeTrue();
+    expect($service->hasFeature('tenant-123', 'missing_feature'))->toBeFalse();
+    expect($service->getFeatureValue('tenant-123', 'max_users'))->toBe(5);
 });

@@ -5,9 +5,8 @@ declare(strict_types=1);
 namespace Modules\Subscription\Application\Console\Commands;
 
 use Illuminate\Console\Command;
-use Modules\Shared\Domain\Scopes\TenantScope;
 use Modules\Subscription\Infrastructure\Jobs\ProcessTenantRenewalsJob;
-use Modules\Tenant\Domain\Models\Tenant;
+use Modules\Tenant\Application\Services\TenantDirectory;
 
 class RenewSubscriptionsCommand extends Command
 {
@@ -15,15 +14,11 @@ class RenewSubscriptionsCommand extends Command
 
     protected $description = 'Queues renewals for subscriptions whose billing period has ended';
 
-    public function handle(): int
+    public function handle(TenantDirectory $tenants): int
     {
-        Tenant::withoutGlobalScope(TenantScope::class)
-            ->where('status', 'Active')
-            ->chunkById(100, function ($tenants) {
-                foreach ($tenants as $tenant) {
-                    ProcessTenantRenewalsJob::dispatch((string) $tenant->id);
-                }
-            });
+        foreach ($tenants->activeTenantIds() as $tenantId) {
+            ProcessTenantRenewalsJob::dispatch($tenantId);
+        }
 
         return Command::SUCCESS;
     }
