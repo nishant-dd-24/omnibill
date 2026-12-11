@@ -34,6 +34,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A9.5 webhook URL could point at internal addresses (SSRF) | Fixed | same commit |
 | F-A3.4 / F-A8.4 subdomains and unchecked tenant ids (his choice: short names) | Fixed | feat(tenancy): find companies by short name and turn away closed ones |
 | F-A2.2 invoice PDFs never saved (his choice: add S3 support) | Fixed; checked live against an S3 test server | fix(invoice): save invoice PDFs to S3 and fail the job when a save fails |
+| F-A7.2 Stripe library two majors behind (his choice: upgrade to 23) | Upgraded; real Stripe test-mode check still his to run | chore(deps): upgrade the Stripe library to 23 |
 | F-A10.4 modules reaching into each other's models (his choice: keep the strict rule) | Fixed; the Subscription arch test passes unedited | test(arch): check that modules only use each other's services and events, then three refactor commits |
 
 ## Still failing on purpose
@@ -42,7 +43,7 @@ Nothing. Every test passes on SQLite and on PostgreSQL 15.
 
 ## Waiting on a decision
 
-- Stripe SDK major bump, Docker setup, Redis client default (F-A7.2, F-A10.5, F-A2.5)
+- Docker setup, Redis client default (F-A10.5, F-A2.5)
 - For Docker: the `minio/minio` image in `docker-compose.yml` is no longer on Docker Hub (its repository page returns 404 as of Dec 11, 2026), and nothing creates the `local-bucket` bucket.
 
 ## How the two database logins work
@@ -105,3 +106,10 @@ The rule in GEMINI.md, that modules talk only through application services and d
 - `GenerateInvoicePdfJob` fails when the write does not succeed (the `s3` disk returns false instead of throwing), so the invoice never points at a missing file. The job tries 3 times, waiting 30 seconds and then 5 minutes.
 - The bucket has to exist; the app does not create it.
 - Checked live on Dec 11 against moto, an S3 test server: a rendered 2.4 KB PDF was saved and read back, and a missing bucket failed the job with no link saved.
+
+## Stripe library 23
+
+- `stripe/stripe-php` is now 23.1.0 (was 21.3.3). Requests go out on Stripe API version `2026-11-18.endive` (was `2026-08-26.dahlia`). Nothing else changed version.
+- OmniBill makes three Stripe calls: create a customer, create a payment intent, and verify a webhook signature. Stripe's changelog for 22 and 23 removes nothing these use. `tests/Feature/Payment/StripeAdapterTest.php` checks the requests and the API version through a recording HTTP client, and a signed webhook, with no network.
+- **Still to do, by Nishant:** run one payment through Stripe test mode with test keys (`STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`), and set the webhook endpoint's API version in the Stripe dashboard to `2026-11-18.endive`, so the events it sends match. Not done here: no keys, and nothing in this work contacts Stripe.
+- Found while checking: the inbound webhook job also listens for `invoice.payment_failed` and reads `payment_intent` from the invoice. Stripe's Invoice object has no such field in the API versions of library 21 or 23 (it lists `payments` instead), so those events are marked processed and change nothing. OmniBill creates payment intents, not Stripe invoices, so `payment_intent.payment_failed` already covers failed payments. Left as is.
