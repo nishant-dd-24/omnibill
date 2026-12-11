@@ -4,7 +4,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\IdentityAccess\Domain\Models\User;
+use Modules\Shared\Domain\Context\CurrentTenant;
 use Modules\Shared\Domain\Scopes\TenantScope;
+use Modules\Shared\Infrastructure\Jobs\TenantAwareJob;
 use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
 
 uses(RefreshDatabase::class);
@@ -87,5 +89,27 @@ it('lets executeBypassed see and change every tenant\'s rows', function () {
 
         // Back on the app's connection, the tenant rules apply again.
         expect(visibleEmails())->toBe([]);
+    });
+});
+
+class RlsTestNoopTenantJob extends TenantAwareJob
+{
+    public function handle(): void {}
+}
+
+it('keeps the tenant rules after a job runs inside a tenant\'s work', function () {
+    $rls = app(PostgresRlsManager::class);
+
+    $this->asAppRole(function () use ($rls) {
+        app()->instance(CurrentTenant::class, new CurrentTenant($this->tenantAId));
+        $rls->setTenantContext($this->tenantAId);
+
+        // A job run straight away, as the sync queue and dispatch_sync do.
+        dispatch_sync(new RlsTestNoopTenantJob($this->tenantAId));
+
+        expect(visibleEmails())->toBe(['a@example.com']);
+
+        app()->forgetInstance(CurrentTenant::class);
+        $rls->clearTenantContext();
     });
 });
