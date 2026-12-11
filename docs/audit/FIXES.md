@@ -22,6 +22,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A4.1 RLS switch any SQL can turn on | Fixed (his choice: separate database login) | fix(tenant): run cross-tenant work on a separate database login |
 | F-A8.1 tests run with RLS off | Fixed for requests and jobs; test setup still runs as the system login | same commit, plus chore: set up the app and system database logins in CI and Docker |
 | F-A8.3 Stripe payment webhooks lost | Fixed | fix(webhooks): find the payment for a Stripe webhook under the tenant rules |
+| F-A9.3 role checks (his choice: members manage billing) | Fixed: only tenant admins set the webhook URL and read the audit log; members keep invoices, credit notes and subscriptions | fix(security): only tenant admins change the webhook URL or read the audit log |
 | BindTenantContextTest broken by the UUID check | Fixed | test: give BindTenantContextTest a UUID tenant id |
 
 ## Still failing on purpose
@@ -30,7 +31,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 
 ## Waiting on a decision
 
-- Role matrix for invoices, credit notes, subscriptions, webhook config, audit log, and whether super admins manage users (F-A9.3)
+- Whether super admins act inside a tenant: they get 403 on /users, /audit-logs and PUT /webhook-config today (F-A9.3)
 - Wiring the billing workflow: listeners, outbox, commands, schedule (F-A10.1)
 - Subdomain tenants: slug lookup or drop it; tenant status checks (F-A3.4, F-A8.4)
 - Module boundary rule (F-A10.4)
