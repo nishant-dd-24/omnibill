@@ -5,5 +5,7 @@ parameters:
     paths:
         - app/
         - Modules/
+        - database/
+        - routes/
 
     level: 9
