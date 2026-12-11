@@ -18,7 +18,7 @@ OmniBill is a high-performance, strictly isolated, multi-tenant billing engine b
 
 Designed for SaaS organizations processing complex recurring revenue models, OmniBill acts as an isolated financial ledger and subscription orchestrator. It acts as an abstraction layer over Stripe, prioritizing **correctness, maintainability, and auditability** over premature optimization. The system is designed to handle thousands of tenants securely, enforcing strict data isolation while orchestrating complex asynchronous payment workflows.
 
-> **Status**: 🟢 **Version 1.0 (Production Ready)**
+> **Status**: 🟡 **In development, not yet production ready.** The billing flow (subscriptions, renewals, invoices, Stripe payments, webhooks) works and is tested, but it has not run in production. Before a first release: a payment through Stripe test mode, a check of the Docker build, and the open items in [`docs/audit/FIXES.md`](docs/audit/FIXES.md).
 
 ## Key Features
 
