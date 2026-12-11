@@ -65,3 +65,32 @@ it('returns 401 for an invalid token', function () {
         ->getJson('/api/v1/me')
         ->assertStatus(401);
 });
+
+it('throttles repeated failed logins', function () {
+    /** @var TestCase $this */
+    $tenant = Tenant::create(['name' => 'Auth Tenant', 'status' => 'Active']);
+    User::factory()->create(['tenant_id' => $tenant->id, 'email' => 'login@example.com']);
+
+    $statuses = [];
+    for ($i = 0; $i < 6; $i++) {
+        $statuses[] = $this->withHeader('X-Tenant-ID', $tenant->id)->postJson('/api/v1/login', [
+            'email' => 'login@example.com',
+            'password' => 'wrong',
+        ])->status();
+    }
+
+    expect(array_slice($statuses, 0, 5))->each->toBe(401)
+        ->and($statuses[5])->toBe(429);
+});
+
+it('applies the api rate limiter to authenticated routes', function () {
+    /** @var TestCase $this */
+    $tenant = Tenant::create(['name' => 'Auth Tenant', 'status' => 'Active']);
+    $user = User::factory()->create(['tenant_id' => $tenant->id]);
+
+    $this->actingAs($user)
+        ->withHeader('X-Tenant-ID', $tenant->id)
+        ->getJson('/api/v1/plans')
+        ->assertOk()
+        ->assertHeader('X-RateLimit-Limit');
+});

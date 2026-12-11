@@ -18,7 +18,7 @@ use Spatie\Health\Http\Controllers\HealthCheckJsonResultsController;
 
 Route::prefix('v1')->group(function () {
     Route::get('/health', HealthCheckJsonResultsController::class);
-    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
     // Webhooks
     Route::post('/webhooks/stripe', StripeWebhookController::class);
