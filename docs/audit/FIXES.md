@@ -33,14 +33,14 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A10.1 part 3, outbound webhooks | Fixed | feat(webhooks): deliver signed billing webhooks to companies through the outbox |
 | F-A9.5 webhook URL could point at internal addresses (SSRF) | Fixed | same commit |
 | F-A3.4 / F-A8.4 subdomains and unchecked tenant ids (his choice: short names) | Fixed | feat(tenancy): find companies by short name and turn away closed ones |
+| F-A10.4 modules reaching into each other's models (his choice: keep the strict rule) | Fixed; the Subscription arch test passes unedited | test(arch): check that modules only use each other's services and events, then three refactor commits |
 
 ## Still failing on purpose
 
-`tests/Modules/Subscription/Architecture/SubscriptionArchTest.php`: the Subscription module uses the Customer model (`CreateSubscriptionService`) and the Stripe SDK (`StripeAdapter`) directly, which its arch test forbids (F-A10.4). Fixing it means deciding the boundary rule, so it is left red rather than skipped.
+Nothing. Every test passes on SQLite and on PostgreSQL 15.
 
 ## Waiting on a decision
 
-- Module boundary rule (F-A10.4)
 - Invoice PDFs: add the S3 adapter or default to the local disk (F-A2.2)
 - Stripe SDK major bump, Docker setup, Redis client default (F-A7.2, F-A10.5, F-A2.5)
 
@@ -86,3 +86,14 @@ Each fix is its own commit with a test that failed before and passes after, unle
 - An unknown or deleted company gets 404 `tenant_not_found`, a header that is not a UUID gets 400 `invalid_tenant`, and a `Suspended` or `Cancelled` company gets 403 `tenant_inactive`. `Pending`, `Active` and `PastDue` companies are let in, so a past-due company can still pay.
 - The tenant create and update requests accept `slug`, and the tenant resource returns it, but the tenant endpoints are still not routed (F-A10.2).
 - The lookup is one indexed query per request and is not cached.
+
+## How modules use each other now
+
+The rule in GEMINI.md, that modules talk only through application services and domain events, is now checked by `tests/Arch/ModuleBoundaryTest.php`:
+
+- A module may use another module's `Application\Services`, `Application\Contracts`, `Application\Data` and `Domain\Events`, and nothing else of it. `Shared` uses no other module.
+- Those shared classes never take or return another module's model. Services hand out read-only data objects instead (`CustomerData`, `InvoiceData`, `SubscriptionData`), through `CustomerDirectory`, `InvoiceDirectory`, `SubscriptionDirectory`, `TenantDirectory` and `PaymentHistory`.
+- Domain events carry ids (and, for payments, the amount), not models. A listener reads the current record through the owning module's service. Outbound webhook payloads keep the same fields.
+- Where a module must not depend on another at all (Subscription may only use Shared and Tenant), it asks through a `Shared` contract that the other module implements: `FindCustomer`, `QueuesOutboundWebhooks`. Application code reaches the tenant rules through the `TenantDatabase` contract, not `PostgresRlsManager`.
+- Code that changes a module's own data moved into that module: the Stripe gateway into Payment, dunning into Invoice, recording a Stripe payment result into Payment (`RecordGatewayPaymentResult`), and subscription status changes behind `SubscriptionPaymentStatus`.
+- The Subscription module dispatches events with the `Event` facade, because its arch test does not allow the global `event()` helper.
