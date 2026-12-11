@@ -18,6 +18,7 @@ use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\Token;
+use Modules\IdentityAccess\Domain\Models\User;
 use Modules\Invoice\Application\Adapters\InvoiceRendererInterface;
 use Modules\Invoice\Infrastructure\Adapters\DompdfInvoiceRenderer;
 use Modules\Shared\Domain\Context\CurrentTenant;
@@ -107,6 +108,11 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::define('viewApiDocs', function ($user = null) {
             return true;
+        });
+
+        // The plan catalog is global to every tenant, so only platform operators edit it.
+        Gate::define('manageCatalog', function ($user = null) {
+            return $user instanceof User && $user->hasRole(Role::SUPER_ADMIN);
         });
 
         Gate::define('viewPulse', function ($user = null) {
