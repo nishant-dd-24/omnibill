@@ -26,7 +26,7 @@ Some overlap between steps: F-A4.3 = F-A8.5, F-A3.2 = F-A9.6, F-A2.6 = F-A9.10, 
 6. **F-A9.2** Any user of any tenant can create global plans.
 7. **F-A9.3** No role checks on invoices, credit notes, subscriptions, webhook config, audit log.
 8. **F-A9.4** Tenant admin can create a super admin.
-9. **F-A3.3** `POST /users` always 500s.
+9. **F-A3.3 / F-A3.6** `POST /users` and `POST /subscriptions` always 500 (tenant read in the constructor).
 10. **F-A3.2** Unauthenticated requests return 500 instead of 401.
 11. **F-A3.4** Subdomain tenant resolution passes a slug where a UUID is needed.
 12. **F-A2.2** Invoice PDFs go to S3 but the S3 adapter is not installed.
@@ -47,7 +47,7 @@ F-A1.3, F-A1.4, F-A2.6, F-A2.7, F-A3.5, F-A4.4, F-A5.5, F-A6.1, F-A6.2, F-A7.2, 
 
 Small commits, each with a test that fails before and passes after:
 
-1. Make it run: F-A3.1 (with a real login test), F-A3.2, F-A3.3, F-A2.1, F-A4.2, F-A1.1.
+1. Make it run: F-A3.1 (with a real login test), F-A3.2, F-A3.3, F-A3.6, F-A2.1, F-A4.2, F-A1.1.
 2. Make the tests honest: F-A5.1 (add `tests/Arch`, `tests/Modules` to the suite and fix the failing ones without weakening them), F-A5.3, F-A5.5.
 3. Close the security holes that need no design choice: F-A9.1 (apply the limiter, tighter on login), F-A9.2, F-A9.4, F-A8.2 (validate UUID, bind the value), F-A1.2/F-A7.1 (`composer update` within constraints).
 4. Small config fixes: F-A2.5, F-A3.5, F-A2.2 (add the adapter or default to local disk).
