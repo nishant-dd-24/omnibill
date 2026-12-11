@@ -6,8 +6,8 @@ use Illuminate\Support\Str;
 use Modules\IdentityAccess\Domain\Models\User;
 use Modules\Shared\Domain\Context\CurrentTenant;
 use Modules\Shared\Domain\Scopes\TenantScope;
+use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
 use Modules\Shared\Infrastructure\Jobs\TenantAwareJob;
-use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
 
 uses(RefreshDatabase::class);
 

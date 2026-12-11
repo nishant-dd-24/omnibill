@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Modules\Tenant\Infrastructure\Database;
+namespace Modules\Shared\Infrastructure\Database;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;

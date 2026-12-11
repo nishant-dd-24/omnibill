@@ -6,7 +6,7 @@ namespace Modules\Shared\Infrastructure\Jobs\Middleware;
 
 use Illuminate\Support\Facades\Context;
 use Modules\Shared\Domain\Context\CurrentTenant;
-use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
 
 class BindTenantContext
 {

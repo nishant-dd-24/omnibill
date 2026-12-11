@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Str;
 use Modules\Shared\Domain\Context\CurrentTenant;
 use Modules\Shared\Domain\Contracts\FindTenant;
-use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
 use Symfony\Component\HttpFoundation\Response;
 
 /**

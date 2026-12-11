@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
 use Tests\TestCase;
 
 uses(RefreshDatabase::class);
