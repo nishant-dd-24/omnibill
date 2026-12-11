@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\IdentityAccess\Domain\Models\User;
 use Modules\Tenant\Domain\Models\Tenant;
@@ -93,4 +94,38 @@ it('applies the api rate limiter to authenticated routes', function () {
         ->getJson('/api/v1/plans')
         ->assertOk()
         ->assertHeader('X-RateLimit-Limit');
+});
+
+it('stops accepting a token 7 days after login', function () {
+    /** @var TestCase $this */
+    $tenant = Tenant::create(['name' => 'Auth Tenant', 'status' => 'Active']);
+    User::factory()->create(['tenant_id' => $tenant->id, 'email' => 'login@example.com']);
+
+    $token = $this->withHeader('X-Tenant-ID', $tenant->id)->postJson('/api/v1/login', [
+        'email' => 'login@example.com',
+        'password' => 'password',
+        'device_name' => 'test',
+    ])->json('token');
+
+    $me = function () use ($tenant, $token) {
+        $this->app['auth']->forgetGuards();
+
+        return $this->withHeaders(['X-Tenant-ID' => $tenant->id, 'Authorization' => 'Bearer '.$token])
+            ->getJson('/api/v1/me');
+    };
+
+    $this->travel(6)->days();
+    $me()->assertOk();
+
+    $this->travel(1)->days();
+    $this->travel(1)->minutes();
+    $me()->assertUnauthorized();
+});
+
+it('deletes expired tokens every day', function () {
+    $events = collect(app(Schedule::class)->events())
+        ->filter(fn ($event) => str_contains($event->command ?? '', 'sanctum:prune-expired'));
+
+    expect($events)->toHaveCount(1)
+        ->and($events->first()->expression)->toBe('0 4 * * *');
 });
