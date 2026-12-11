@@ -9,7 +9,6 @@ use Modules\Shared\Domain\Context\CurrentTenant;
 use Modules\Subscription\Application\Services\CreateSubscriptionService;
 use Modules\Subscription\Domain\Models\Plan;
 use Modules\Subscription\Domain\Models\Price;
-use Modules\Subscription\Domain\Services\SubscriptionStateMachine;
 use Modules\Tenant\Domain\Models\Tenant;
 
 uses(RefreshDatabase::class);
@@ -24,7 +23,7 @@ it('prevents creating a subscription for a customer belonging to another tenant'
 
     $plan = Plan::factory()->create();
 
-    $service = new CreateSubscriptionService(new SubscriptionStateMachine);
+    $service = app(CreateSubscriptionService::class);
 
     expect(fn () => $service->execute($tenantA->id, $customerB->id, $plan, []))
         ->toThrow(ModelNotFoundException::class);
@@ -40,7 +39,7 @@ it('prevents using a price that does not belong to the selected plan', function 
 
     $priceB = Price::factory()->create(['plan_id' => $planB->id]);
 
-    $service = new CreateSubscriptionService(new SubscriptionStateMachine);
+    $service = app(CreateSubscriptionService::class);
 
     expect(fn () => $service->execute($tenant->id, $customer->id, $planA, [
         ['price_id' => $priceB->id],

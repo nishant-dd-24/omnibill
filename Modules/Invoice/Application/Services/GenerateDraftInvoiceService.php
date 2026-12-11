@@ -6,12 +6,17 @@ namespace Modules\Invoice\Application\Services;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Modules\Customer\Domain\Models\Customer;
+use Modules\Customer\Application\Services\CustomerDirectory;
 use Modules\Invoice\Domain\Models\Invoice;
-use Modules\Subscription\Domain\Models\Subscription;
+use Modules\Subscription\Application\Services\SubscriptionDirectory;
 
 class GenerateDraftInvoiceService
 {
+    public function __construct(
+        private readonly CustomerDirectory $customers,
+        private readonly SubscriptionDirectory $subscriptions,
+    ) {}
+
     /**
      * @param  array<int, array{description: string, quantity: int, unit_amount: int, tax_amount?: int, period_start?: \DateTimeInterface|string|null, period_end?: \DateTimeInterface|string|null}>  $lineItemsData
      */
@@ -22,14 +27,11 @@ class GenerateDraftInvoiceService
         array $lineItemsData,
         string $currency
     ): Invoice {
-        $customer = Customer::where('id', $customerId)
-            ->where('tenant_id', $tenantId)
-            ->firstOrFail();
+        // Both must belong to the company; either lookup throws when not.
+        $customer = $this->customers->get($customerId, $tenantId);
 
         if ($subscriptionId) {
-            Subscription::where('id', $subscriptionId)
-                ->where('tenant_id', $tenantId)
-                ->firstOrFail();
+            $this->subscriptions->get($subscriptionId, $tenantId);
         }
 
         return DB::transaction(function () use ($tenantId, $customer, $subscriptionId, $lineItemsData, $currency) {

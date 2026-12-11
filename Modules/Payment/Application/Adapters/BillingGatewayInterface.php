@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Modules\Subscription\Application\Adapters;
+namespace Modules\Payment\Application\Adapters;
 
 interface BillingGatewayInterface
 {

@@ -10,11 +10,8 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Modules\Payment\Application\Services\PaymentProcessor;
-use Modules\Payment\Domain\Models\Payment;
+use Modules\Payment\Application\Services\RecordGatewayPaymentResult;
 use Modules\Shared\Domain\Constants\QueueName;
-use Modules\Shared\Domain\Context\CurrentTenant;
-use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
 use Modules\Webhook\Domain\Exceptions\PaymentNotFoundForWebhook;
 use Modules\Webhook\Domain\Models\WebhookEvent;
 
@@ -53,7 +50,7 @@ class ProcessInboundWebhookJob implements ShouldQueue
         $this->onQueue(QueueName::WEBHOOKS);
     }
 
-    public function handle(PostgresRlsManager $rlsManager, PaymentProcessor $paymentProcessor): void
+    public function handle(RecordGatewayPaymentResult $paymentResults): void
     {
         $webhookEvent = WebhookEvent::find($this->webhookEventId);
 
@@ -68,7 +65,7 @@ class ProcessInboundWebhookJob implements ShouldQueue
         $paymentStatus = self::PAYMENT_STATUS_FOR_EVENT[$webhookEvent->event_type] ?? null;
 
         if ($paymentStatus !== null) {
-            $this->recordPaymentResult($webhookEvent, $paymentStatus, $rlsManager, $paymentProcessor);
+            $this->recordPaymentResult($webhookEvent, $paymentStatus, $paymentResults);
         }
 
         $webhookEvent->update([
@@ -79,8 +76,7 @@ class ProcessInboundWebhookJob implements ShouldQueue
     private function recordPaymentResult(
         WebhookEvent $webhookEvent,
         string $paymentStatus,
-        PostgresRlsManager $rlsManager,
-        PaymentProcessor $paymentProcessor,
+        RecordGatewayPaymentResult $paymentResults,
     ): void {
         /** @var array<string, mixed> $payload */
         $payload = $webhookEvent->payload;
@@ -99,49 +95,18 @@ class ProcessInboundWebhookJob implements ShouldQueue
             return;
         }
 
-        // The job does not know the tenant yet, and the tenant rules hide
-        // every payment from the app's login without one. Look the payment
-        // up on the system connection, then act inside its tenant.
-        $found = $rlsManager->executeBypassed(
-            fn () => Payment::withoutGlobalScopes()
-                ->where('stripe_payment_intent_id', $paymentIntentId)
-                ->first(['id', 'tenant_id'])
-        );
+        /** @var array<string, mixed>|null $lastError */
+        $lastError = $object['last_payment_error'] ?? null;
 
-        if (! $found) {
+        // Keep only what the payment record needs, not the whole Stripe object.
+        $recorded = $paymentResults->forPaymentIntent($paymentIntentId, $paymentStatus, array_filter([
+            'stripe_event_id' => $webhookEvent->provider_event_id,
+            'payment_intent' => $paymentIntentId,
+            'error' => is_array($lastError) ? ($lastError['message'] ?? null) : null,
+        ], fn ($value) => $value !== null));
+
+        if (! $recorded) {
             throw PaymentNotFoundForWebhook::forPaymentIntent($paymentIntentId, $webhookEvent->id);
-        }
-
-        $tenantId = (string) $found->tenant_id;
-        $previousTenant = app()->bound(CurrentTenant::class) ? app(CurrentTenant::class) : null;
-        app()->instance(CurrentTenant::class, new CurrentTenant($tenantId));
-        $rlsManager->setTenantContext($tenantId);
-
-        try {
-            /** @var Payment $payment */
-            $payment = Payment::findOrFail($found->id);
-
-            // Stripe can send the same result more than once.
-            if ($payment->status === $paymentStatus) {
-                return;
-            }
-
-            /** @var array<string, mixed>|null $lastError */
-            $lastError = $object['last_payment_error'] ?? null;
-
-            // Keep only what the payment record needs, not the whole Stripe object.
-            $paymentProcessor->processWebhook($payment, $paymentStatus, array_filter([
-                'stripe_event_id' => $webhookEvent->provider_event_id,
-                'payment_intent' => $paymentIntentId,
-                'error' => is_array($lastError) ? ($lastError['message'] ?? null) : null,
-            ], fn ($value) => $value !== null));
-        } finally {
-            $rlsManager->clearTenantContext();
-            if ($previousTenant !== null) {
-                app()->instance(CurrentTenant::class, $previousTenant);
-            } else {
-                app()->forgetInstance(CurrentTenant::class);
-            }
         }
     }
 }

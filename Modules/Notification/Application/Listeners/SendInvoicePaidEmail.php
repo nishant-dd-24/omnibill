@@ -11,6 +11,6 @@ class SendInvoicePaidEmail
 {
     public function handle(InvoicePaid $event): void
     {
-        SendInvoicePaidEmailJob::dispatch((string) $event->invoice->tenant_id, (string) $event->invoice->id);
+        SendInvoicePaidEmailJob::dispatch($event->tenantId, $event->invoiceId);
     }
 }

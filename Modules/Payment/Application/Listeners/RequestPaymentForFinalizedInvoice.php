@@ -11,6 +11,6 @@ class RequestPaymentForFinalizedInvoice
 {
     public function handle(InvoiceFinalized $event): void
     {
-        InitiateInvoicePaymentJob::dispatch((string) $event->invoice->tenant_id, (string) $event->invoice->id);
+        InitiateInvoicePaymentJob::dispatch($event->tenantId, $event->invoiceId);
     }
 }

@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Modules\Payment\Infrastructure\Jobs;
+namespace Modules\Invoice\Infrastructure\Jobs;
 
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Modules\Invoice\Domain\Events\InvoiceUncollectible;
 use Modules\Invoice\Domain\Models\Invoice;
 use Modules\Payment\Application\Services\InitiatePaymentService;
-use Modules\Payment\Domain\Models\Payment;
+use Modules\Payment\Application\Services\PaymentHistory;
 use Modules\Shared\Infrastructure\Jobs\TenantAwareJob;
 
 /**
@@ -20,25 +20,24 @@ use Modules\Shared\Infrastructure\Jobs\TenantAwareJob;
  */
 class ProcessTenantDunningJob extends TenantAwareJob
 {
-    public function handle(InitiatePaymentService $initiatePayment): void
+    public function handle(InitiatePaymentService $initiatePayment, PaymentHistory $payments): void
     {
         $maxAttempts = max(1, config()->integer('billing.dunning.max_attempts', 3));
         $retryAfterDays = max(0, config()->integer('billing.dunning.retry_after_days', 3));
 
         Invoice::where('status', 'payment_failed')
             ->select('id')
-            ->chunkById(100, function ($invoices) use ($initiatePayment, $maxAttempts, $retryAfterDays) {
+            ->chunkById(100, function ($invoices) use ($initiatePayment, $payments, $maxAttempts, $retryAfterDays) {
                 foreach ($invoices as $invoice) {
-                    $this->processInvoice((string) $invoice->id, $initiatePayment, $maxAttempts, $retryAfterDays);
+                    $this->processInvoice((string) $invoice->id, $initiatePayment, $payments, $maxAttempts, $retryAfterDays);
                 }
             });
     }
 
-    private function processInvoice(string $invoiceId, InitiatePaymentService $initiatePayment, int $maxAttempts, int $retryAfterDays): void
+    private function processInvoice(string $invoiceId, InitiatePaymentService $initiatePayment, PaymentHistory $payments, int $maxAttempts, int $retryAfterDays): void
     {
-        $failedPayments = Payment::where('invoice_id', $invoiceId)->where('status', 'failed');
-        $failedCount = (clone $failedPayments)->count();
-        $lastFailureAt = (clone $failedPayments)->latest('updated_at')->first(['updated_at'])?->updated_at;
+        $failedCount = $payments->failedCountForInvoice($invoiceId);
+        $lastFailureAt = $payments->lastFailureForInvoice($invoiceId);
 
         DB::transaction(function () use ($invoiceId, $initiatePayment, $maxAttempts, $retryAfterDays, $failedCount, $lastFailureAt) {
             /** @var Invoice|null $invoice */
@@ -51,7 +50,7 @@ class ProcessTenantDunningJob extends TenantAwareJob
             if ($failedCount >= $maxAttempts) {
                 $invoice->status = 'uncollectible';
                 $invoice->save();
-                DB::afterCommit(fn () => event(new InvoiceUncollectible($invoice)));
+                DB::afterCommit(fn () => event(new InvoiceUncollectible(...$invoice->eventIds())));
 
                 return;
             }
