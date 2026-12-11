@@ -26,6 +26,8 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A9.3 super admins inside a tenant (his choice: platform tasks only) | Kept as is and locked in by a test | test: lock in that super admins stay out of company data |
 | BindTenantContextTest broken by the UUID check | Fixed | test: give BindTenantContextTest a UUID tenant id |
 | F-A10.1 part 1, payment results (his choice: connect all of billing, in order) | Fixed | feat(billing): settle invoices and send receipts from Stripe payment results |
+| Nested jobs wiped the tenant rules (found while wiring billing) | Fixed | fix(tenancy): keep the tenant's rules after a job runs inside its work |
+| F-A10.1 part 2, renewal cycle | Fixed | feat(billing): bill each subscription period and retry failed payments |
 
 ## Still failing on purpose
 
@@ -33,7 +35,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 
 ## Waiting on a decision
 
-- Wiring the billing workflow: chosen (all of it, in order). Part 1 done; renewal cycle and outbound webhooks next (F-A10.1)
+- Wiring the billing workflow: chosen (all of it, in order). Parts 1 and 2 done; outbound webhooks next (F-A10.1)
 - Subdomain tenants: slug lookup or drop it; tenant status checks (F-A3.4, F-A8.4)
 - Module boundary rule (F-A10.4)
 - Invoice PDFs: add the S3 adapter or default to the local disk (F-A2.2)
@@ -54,3 +56,13 @@ Each fix is its own commit with a test that failed before and passes after, unle
 - `InvoiceFinalized` queues the invoice PDF. Outside tests that still needs the S3 adapter (F-A2.2).
 - Listeners are registered in `app/Providers/DomainEventServiceProvider.php`. In development, mail goes to MailHog; tests use the array mailer.
 - Not changed: a payment that failed can't later succeed (`PaymentStateMachine` treats `failed` as final), although Stripe can retry the same payment intent. Worth a decision with dunning.
+
+## How the renewal cycle works now
+
+- Starting a subscription sets its first period (now until one price interval later) and bills it: a draft invoice with one line per item, finalized straight away.
+- `omnibill:renew-subscriptions` runs hourly. For each tenant with status `Active` it finds active subscriptions whose period has ended, moves each into its next period and bills it. A subscription set to cancel at period end is ended instead. Running it twice does not bill twice.
+- A finalized invoice queues its PDF and a payment request: a Stripe payment intent, which the customer confirms. Nothing here charges a saved card on its own. In tests Stripe is replaced by `tests/Support/FakeBillingGateway`.
+- A failed payment makes the subscription `past_due`; paying the invoice makes it `active` again.
+- `omnibill:orchestrate-dunning` runs daily at 03:00 (app time zone). An invoice whose payment failed is reopened and a new payment is requested once 3 days have passed since the last failure; after 3 failed payments it becomes `uncollectible` and its subscription ends. Both numbers are in `config/billing.php` (`BILLING_DUNNING_MAX_ATTEMPTS`, `BILLING_DUNNING_RETRY_AFTER_DAYS`).
+- The old dunning job only flipped failed payments back to `pending` without asking Stripe again; it is replaced.
+- Free periods (total 0) are not invoiced. Plan changes do not create proration invoices yet.

@@ -7,6 +7,8 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Modules\Payment\Application\Console\Commands\OrchestrateDunningCommand;
+use Modules\Subscription\Application\Console\Commands\RenewSubscriptionsCommand;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -15,6 +17,11 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    ->withCommands([
+        // Module commands live outside app/Console, so Laravel does not find them on its own.
+        OrchestrateDunningCommand::class,
+        RenewSubscriptionsCommand::class,
+    ])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->api(prepend: [
             CorrelationIdMiddleware::class,
