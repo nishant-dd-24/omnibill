@@ -43,6 +43,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A0.1 CI only on main | Fixed; CI passes on this branch | ci: run the checks on every branch, not only main; ci: run the tests with the cache and queue that phpunit.xml sets |
 | New: the plan list failed after its first read with a Redis, file or database cache | Fixed; found by the first CI run on this branch | fix(catalog): cache the plan list as plain values so Redis can return it |
 | F-A10.3 README says Production Ready | Fixed | docs: describe the project as in development, not production ready |
+| F-A9.7 API tokens never expire (his choice: 7 days) | Fixed | fix(auth): make API tokens expire 7 days after login |
 | F-A5.2 no test of the real login or webhook settings | Already fixed by the F-A3.1 and F-A2.1 commits: `tests/Feature/AuthTest.php` logs in through `POST /api/v1/login` and uses the token, and `StripeWebhookControllerTest` checks that the shipped config reads `STRIPE_WEBHOOK_SECRET` | none |
 
 ## Still failing on purpose
@@ -51,13 +52,12 @@ Nothing. Every test passes on SQLite and on PostgreSQL 15.
 
 ## Waiting on a decision
 
-- How long an API token lasts (F-A9.7)
+Nothing.
 
 ## Not fixed yet
 
 These findings in FINDINGS.md have no fix on this branch.
 
-- Medium: F-A9.7 (API tokens never expire), waiting on how long a token should last.
 - Low: F-A1.3, F-A1.4, F-A2.6, F-A2.7 (`APP_NAME=Laravel`), F-A3.5, F-A4.4, F-A6.1, F-A6.2, F-A8.6, F-A8.7, F-A9.8, F-A9.9, F-A9.10, F-A9.11, F-A10.6, F-A10.7, F-A10.8.
 
 ## How the two database logins work
@@ -164,3 +164,10 @@ The rule in GEMINI.md, that modules talk only through application services and d
 - CI used to force the Redis queue and cache for the tests. Queued jobs then never ran and rate limit counts carried over between tests, so 13 billing and login tests failed in CI only. The tests now run with the array cache and sync queue that `phpunit.xml` sets, as they do locally.
 - That first run also showed a real bug: `CatalogService` cached Eloquent models, and with `cache.serializable_classes` set to `false` a Redis, file or database cache returns them as `__PHP_Incomplete_Class`, so every plan list read after the first failed. The cache now holds plain values. `CatalogServiceTest` checks it with the file cache.
 - The CI run for commit 61417a3 on Dec 11 passed: Pint, PHPStan and every test on PostgreSQL 15 as a non-superuser login.
+
+## API token lifetime
+
+- A token stops working 7 days after login (`SANCTUM_TOKEN_EXPIRATION=10080` minutes in `.env.example`; the config default is the same). The user then signs in again. Using a token does not extend it.
+- `sanctum:prune-expired --hours=24` runs daily at 04:00 and deletes tokens that expired more than a day ago.
+- Tokens issued more than 7 days before this ships stop working at once.
+- Sanctum still lists the `web` guard. The API routes start no session, so a browser session cannot sign in to the API; the guard is left so the tests' `actingAs()` keeps working.
