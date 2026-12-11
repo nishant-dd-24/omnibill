@@ -13,11 +13,28 @@ use Illuminate\Queue\SerializesModels;
 use Modules\Payment\Domain\Events\PaymentSucceeded;
 use Modules\Payment\Domain\Models\Payment;
 use Modules\Shared\Domain\Constants\QueueName;
+use Modules\Shared\Domain\Context\CurrentTenant;
+use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Webhook\Domain\Exceptions\PaymentNotFoundForWebhook;
 use Modules\Webhook\Domain\Models\WebhookEvent;
 
 class ProcessInboundWebhookJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    /**
+     * A payment can be committed a moment after Stripe reports it, so a
+     * missing payment is retried before the job counts as failed.
+     */
+    public int $tries = 5;
+
+    /**
+     * @return list<int>
+     */
+    public function backoff(): array
+    {
+        return [10, 60, 300, 900];
+    }
 
     public function __construct(
         public readonly string $webhookEventId
@@ -25,7 +42,7 @@ class ProcessInboundWebhookJob implements ShouldQueue
         $this->onQueue(QueueName::WEBHOOKS);
     }
 
-    public function handle(): void
+    public function handle(PostgresRlsManager $rlsManager): void
     {
         $webhookEvent = WebhookEvent::find($this->webhookEventId);
 
@@ -37,13 +54,11 @@ class ProcessInboundWebhookJob implements ShouldQueue
             return;
         }
 
-        // Process event
-        $payload = $webhookEvent->payload;
         $eventType = $webhookEvent->event_type;
 
         switch ($eventType) {
             case 'payment_intent.succeeded':
-                $this->handlePaymentIntentSucceeded($payload);
+                $this->handlePaymentIntentSucceeded($webhookEvent, $rlsManager);
                 break;
             case 'invoice.payment_failed':
                 // handle failure
@@ -56,12 +71,10 @@ class ProcessInboundWebhookJob implements ShouldQueue
         ]);
     }
 
-    /**
-     * @param  array<string, mixed>  $payload
-     */
-    private function handlePaymentIntentSucceeded(array $payload): void
+    private function handlePaymentIntentSucceeded(WebhookEvent $webhookEvent, PostgresRlsManager $rlsManager): void
     {
-        // Extract payment intent ID
+        /** @var array<string, mixed> $payload */
+        $payload = $webhookEvent->payload;
         /** @var array<string, mixed>|null $data */
         $data = $payload['data'] ?? null;
         /** @var array<string, mixed>|null $object */
@@ -73,18 +86,36 @@ class ProcessInboundWebhookJob implements ShouldQueue
             return;
         }
 
-        // Find payment by stripe_payment_intent_id
-        // We need to disable tenant scope since this is a global job without tenant context
-        $payment = Payment::withoutGlobalScopes()->where('stripe_payment_intent_id', $paymentIntentId)->first();
+        // The job does not know the tenant yet, and the tenant rules hide
+        // every payment from the app's login without one. Look the payment
+        // up on the system connection, then act inside its tenant.
+        $payment = $rlsManager->executeBypassed(
+            fn () => Payment::withoutGlobalScopes()
+                ->where('stripe_payment_intent_id', $paymentIntentId)
+                ->first(['id', 'tenant_id'])
+        );
 
-        if ($payment) {
-            // Dispatch domain event
-            // Note: Since this job is running in background without Tenant context, the domain event
-            // will just carry the tenant_id. The listeners should handle it.
+        if (! $payment) {
+            throw PaymentNotFoundForWebhook::forPaymentIntent($paymentIntentId, $webhookEvent->id);
+        }
+
+        $tenantId = (string) $payment->tenant_id;
+        $previousTenant = app()->bound(CurrentTenant::class) ? app(CurrentTenant::class) : null;
+        app()->instance(CurrentTenant::class, new CurrentTenant($tenantId));
+        $rlsManager->setTenantContext($tenantId);
+
+        try {
             event(new PaymentSucceeded(
                 paymentId: $payment->id,
-                tenantId: $payment->tenant_id
+                tenantId: $tenantId
             ));
+        } finally {
+            $rlsManager->clearTenantContext();
+            if ($previousTenant !== null) {
+                app()->instance(CurrentTenant::class, $previousTenant);
+            } else {
+                app()->forgetInstance(CurrentTenant::class);
+            }
         }
     }
 }
