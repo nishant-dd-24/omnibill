@@ -7,17 +7,19 @@ namespace Modules\Webhook\Application\Listeners;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Str;
+use Modules\Invoice\Application\Data\InvoiceData;
+use Modules\Invoice\Application\Services\InvoiceDirectory;
 use Modules\Invoice\Domain\Events\InvoiceFinalized;
 use Modules\Invoice\Domain\Events\InvoicePaid;
 use Modules\Invoice\Domain\Events\InvoicePaymentFailed;
-use Modules\Invoice\Domain\Models\Invoice;
 use Modules\Shared\Domain\Constants\QueueName;
 use Modules\Shared\Domain\Contracts\GetTenantSettings;
 use Modules\Shared\Domain\Models\OutboxEvent;
+use Modules\Subscription\Application\Data\SubscriptionData;
+use Modules\Subscription\Application\Services\SubscriptionDirectory;
 use Modules\Subscription\Domain\Events\SubscriptionActivated;
 use Modules\Subscription\Domain\Events\SubscriptionCancelled;
 use Modules\Subscription\Domain\Events\SubscriptionPastDue;
-use Modules\Subscription\Domain\Models\Subscription;
 
 /**
  * Writes a billing event the company should hear about to the outbox, when
@@ -27,23 +29,30 @@ class RecordOutboundWebhook
 {
     public function __construct(
         private readonly GetTenantSettings $tenantSettings,
+        private readonly InvoiceDirectory $invoices,
+        private readonly SubscriptionDirectory $subscriptions,
     ) {}
 
     public function handle(
         InvoiceFinalized|InvoicePaid|InvoicePaymentFailed|SubscriptionActivated|SubscriptionPastDue|SubscriptionCancelled $event
     ): void {
-        [$type, $tenantId, $data] = match (true) {
-            $event instanceof InvoiceFinalized => ['invoice.finalized.v1', $event->invoice->tenant_id, ['invoice' => $this->invoice($event->invoice)]],
-            $event instanceof InvoicePaid => ['invoice.paid.v1', $event->invoice->tenant_id, ['invoice' => $this->invoice($event->invoice)]],
-            $event instanceof InvoicePaymentFailed => ['invoice.payment_failed.v1', $event->invoice->tenant_id, ['invoice' => $this->invoice($event->invoice)]],
-            $event instanceof SubscriptionActivated => ['subscription.activated.v1', $event->subscription->tenant_id, ['subscription' => $this->subscription($event->subscription)]],
-            $event instanceof SubscriptionPastDue => ['subscription.past_due.v1', $event->subscription->tenant_id, ['subscription' => $this->subscription($event->subscription)]],
-            $event instanceof SubscriptionCancelled => ['subscription.canceled.v1', $event->subscription->tenant_id, ['subscription' => $this->subscription($event->subscription)]],
+        $tenantId = $event->tenantId;
+        $type = match (true) {
+            $event instanceof InvoiceFinalized => 'invoice.finalized.v1',
+            $event instanceof InvoicePaid => 'invoice.paid.v1',
+            $event instanceof InvoicePaymentFailed => 'invoice.payment_failed.v1',
+            $event instanceof SubscriptionActivated => 'subscription.activated.v1',
+            $event instanceof SubscriptionPastDue => 'subscription.past_due.v1',
+            $event instanceof SubscriptionCancelled => 'subscription.canceled.v1',
         };
 
-        $tenantId = (string) $tenantId;
-
         if (empty($this->tenantSettings->execute($tenantId)['webhook_url'])) {
+            return;
+        }
+
+        $data = $this->data($event);
+
+        if ($data === null) {
             return;
         }
 
@@ -66,38 +75,57 @@ class RecordOutboundWebhook
     }
 
     /**
+     * The invoice or subscription as it stands now, or null if it is gone.
+     *
+     * @return array<string, array<string, mixed>>|null
+     */
+    private function data(
+        InvoiceFinalized|InvoicePaid|InvoicePaymentFailed|SubscriptionActivated|SubscriptionPastDue|SubscriptionCancelled $event
+    ): ?array {
+        if ($event instanceof InvoiceFinalized || $event instanceof InvoicePaid || $event instanceof InvoicePaymentFailed) {
+            $invoice = $this->invoices->find($event->invoiceId);
+
+            return $invoice === null ? null : ['invoice' => $this->invoice($invoice)];
+        }
+
+        $subscription = $this->subscriptions->find($event->subscriptionId);
+
+        return $subscription === null ? null : ['subscription' => $this->subscription($subscription)];
+    }
+
+    /**
      * @return array<string, mixed>
      */
-    private function invoice(Invoice $invoice): array
+    private function invoice(InvoiceData $invoice): array
     {
         return [
             'id' => $invoice->id,
             'number' => $invoice->number,
             'status' => $invoice->status,
-            'customer_id' => $invoice->customer_id,
-            'subscription_id' => $invoice->subscription_id,
+            'customer_id' => $invoice->customerId,
+            'subscription_id' => $invoice->subscriptionId,
             'currency' => $invoice->currency,
-            'total' => (int) $invoice->total,
-            'amount_paid' => (int) $invoice->amount_paid,
-            'amount_due' => (int) $invoice->amount_due,
-            'finalized_at' => $invoice->finalized_at?->toIso8601String(),
-            'paid_at' => $invoice->paid_at?->toIso8601String(),
+            'total' => $invoice->total,
+            'amount_paid' => $invoice->amountPaid,
+            'amount_due' => $invoice->amountDue,
+            'finalized_at' => $invoice->finalizedAt?->toIso8601String(),
+            'paid_at' => $invoice->paidAt?->toIso8601String(),
         ];
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function subscription(Subscription $subscription): array
+    private function subscription(SubscriptionData $subscription): array
     {
         return [
             'id' => $subscription->id,
             'status' => $subscription->status,
-            'customer_id' => $subscription->customer_id,
-            'plan_id' => $subscription->plan_id,
-            'current_period_start' => $subscription->current_period_start?->toIso8601String(),
-            'current_period_end' => $subscription->current_period_end?->toIso8601String(),
-            'canceled_at' => $subscription->canceled_at?->toIso8601String(),
+            'customer_id' => $subscription->customerId,
+            'plan_id' => $subscription->planId,
+            'current_period_start' => $subscription->currentPeriodStart?->toIso8601String(),
+            'current_period_end' => $subscription->currentPeriodEnd?->toIso8601String(),
+            'canceled_at' => $subscription->canceledAt?->toIso8601String(),
         ];
     }
 }

@@ -38,9 +38,9 @@ class PaymentProcessor
 
             // Dispatch events based on status
             if ($status === 'succeeded') {
-                DB::afterCommit(fn () => event(new PaymentSucceeded($payment->id, $payment->tenant_id)));
+                DB::afterCommit(fn () => event(new PaymentSucceeded((string) $payment->id, (string) $payment->tenant_id, $payment->invoice_id !== null ? (string) $payment->invoice_id : null, (int) $payment->amount)));
             } elseif ($status === 'failed') {
-                DB::afterCommit(fn () => event(new PaymentFailed($payment->id, $payment->tenant_id, $gatewayResponse['error'] ?? 'Unknown error')));
+                DB::afterCommit(fn () => event(new PaymentFailed((string) $payment->id, (string) $payment->tenant_id, $payment->invoice_id !== null ? (string) $payment->invoice_id : null, $gatewayResponse['error'] ?? 'Unknown error')));
             } elseif ($status === 'refunded') {
                 DB::afterCommit(fn () => event(new PaymentRefunded($payment->id, $payment->tenant_id)));
             }

@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Modules\Notification\Infrastructure\Jobs;
 
 use Illuminate\Support\Facades\Mail;
-use Modules\Customer\Domain\Models\Customer;
-use Modules\Invoice\Domain\Models\Invoice;
+use Modules\Customer\Application\Services\CustomerDirectory;
+use Modules\Invoice\Application\Services\InvoiceDirectory;
 use Modules\Notification\Domain\Models\NotificationLog;
 use Modules\Notification\Infrastructure\Mail\InvoicePaidMailable;
 use Modules\Shared\Infrastructure\Jobs\TenantAwareJob;
@@ -20,10 +20,10 @@ class SendInvoicePaidEmailJob extends TenantAwareJob
         parent::__construct($tenantId);
     }
 
-    public function handle(): void
+    public function handle(InvoiceDirectory $invoices, CustomerDirectory $customers): void
     {
-        $invoice = Invoice::findOrFail($this->invoiceId);
-        $customer = Customer::findOrFail($invoice->customer_id);
+        $invoice = $invoices->get($this->invoiceId);
+        $customer = $customers->get($invoice->customerId, $invoice->tenantId);
 
         try {
             Mail::to($customer->email)->send(new InvoicePaidMailable($invoice));

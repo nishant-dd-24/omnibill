@@ -7,7 +7,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
-use Modules\Payment\Application\Console\Commands\OrchestrateDunningCommand;
+use Modules\Invoice\Application\Console\Commands\OrchestrateDunningCommand;
 use Modules\Shared\Infrastructure\Console\DispatchOutboxEventsCommand;
 use Modules\Subscription\Application\Console\Commands\RenewSubscriptionsCommand;
 

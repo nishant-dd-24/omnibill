@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Modules\Subscription\Infrastructure\Adapters;
+namespace Modules\Payment\Infrastructure\Adapters;
 
-use Modules\Subscription\Application\Adapters\BillingGatewayInterface;
+use Modules\Payment\Application\Adapters\BillingGatewayInterface;
 use RuntimeException;
 use Stripe\StripeClient;
 

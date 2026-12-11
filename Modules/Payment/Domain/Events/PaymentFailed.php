@@ -13,6 +13,7 @@ class PaymentFailed
     public function __construct(
         public readonly string $paymentId,
         public readonly string $tenantId,
+        public readonly ?string $invoiceId,
         public readonly mixed $errorReason = null
     ) {}
 }

@@ -6,6 +6,7 @@ namespace Modules\Subscription\Infrastructure\Jobs;
 
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Modules\Shared\Infrastructure\Jobs\TenantAwareJob;
 use Modules\Subscription\Domain\Events\SubscriptionCancelled;
 use Modules\Subscription\Domain\Events\SubscriptionRenewed;
@@ -45,7 +46,7 @@ class EvaluateSubscriptionRenewalJob extends TenantAwareJob
                 $stateMachine->cancel($subscription);
                 $subscription->save();
 
-                DB::afterCommit(fn () => event(new SubscriptionCancelled($subscription)));
+                DB::afterCommit(fn () => Event::dispatch(new SubscriptionCancelled(...$subscription->eventIds())));
 
                 return;
             }
@@ -62,7 +63,7 @@ class EvaluateSubscriptionRenewalJob extends TenantAwareJob
             $subscription->current_period_end = BillingPeriod::endFor($start, $price);
             $subscription->save();
 
-            DB::afterCommit(fn () => event(new SubscriptionRenewed($subscription)));
+            DB::afterCommit(fn () => Event::dispatch(new SubscriptionRenewed(...$subscription->eventIds())));
         });
     }
 }

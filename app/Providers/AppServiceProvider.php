@@ -16,19 +16,22 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
+use Modules\Customer\Application\Services\CustomerDirectory;
 use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\Token;
 use Modules\IdentityAccess\Domain\Models\User;
 use Modules\Invoice\Application\Adapters\InvoiceRendererInterface;
 use Modules\Invoice\Infrastructure\Adapters\DompdfInvoiceRenderer;
+use Modules\Payment\Application\Adapters\BillingGatewayInterface;
+use Modules\Payment\Infrastructure\Adapters\StripeAdapter;
 use Modules\Shared\Domain\Context\CurrentTenant;
 use Modules\Shared\Domain\Context\TenantConfig;
+use Modules\Shared\Domain\Contracts\FindCustomer;
 use Modules\Shared\Domain\Contracts\FindTenant;
 use Modules\Shared\Domain\Contracts\GetTenantSettings;
 use Modules\Shared\Domain\Contracts\QueuesOutboundWebhooks;
+use Modules\Shared\Domain\Contracts\TenantDatabase;
 use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
-use Modules\Subscription\Application\Adapters\BillingGatewayInterface;
-use Modules\Subscription\Infrastructure\Adapters\StripeAdapter;
 use Modules\Tenant\Infrastructure\CachingGetTenantSettings;
 use Modules\Tenant\Infrastructure\EloquentFindTenant;
 use Modules\Webhook\Application\Services\QueueOutboundWebhook;
@@ -53,6 +56,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(FindTenant::class, EloquentFindTenant::class);
         $this->app->bind(HostResolver::class, DnsHostResolver::class);
         $this->app->bind(QueuesOutboundWebhooks::class, QueueOutboundWebhook::class);
+        $this->app->bind(FindCustomer::class, CustomerDirectory::class);
+        $this->app->bind(TenantDatabase::class, fn ($app) => $app->make(PostgresRlsManager::class));
         $this->app->bind(
             BillingGatewayInterface::class,
             StripeAdapter::class

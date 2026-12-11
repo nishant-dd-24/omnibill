@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Modules\Payment\Application\Console\Commands;
+namespace Modules\Invoice\Application\Console\Commands;
 
 use Illuminate\Console\Command;
-use Modules\Payment\Infrastructure\Jobs\ProcessTenantDunningJob;
+use Modules\Invoice\Infrastructure\Jobs\ProcessTenantDunningJob;
 use Modules\Tenant\Application\Services\TenantDirectory;
 
 class OrchestrateDunningCommand extends Command

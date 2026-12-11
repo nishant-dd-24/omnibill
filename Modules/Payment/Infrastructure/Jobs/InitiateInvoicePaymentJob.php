@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Payment\Infrastructure\Jobs;
 
-use Modules\Invoice\Domain\Models\Invoice;
+use Modules\Invoice\Application\Services\InvoiceDirectory;
 use Modules\Payment\Application\Services\InitiatePaymentService;
 use Modules\Payment\Domain\Models\Payment;
 use Modules\Shared\Infrastructure\Jobs\TenantAwareJob;
@@ -33,11 +33,11 @@ class InitiateInvoicePaymentJob extends TenantAwareJob
         return [30, 300];
     }
 
-    public function handle(InitiatePaymentService $initiatePayment): void
+    public function handle(InitiatePaymentService $initiatePayment, InvoiceDirectory $invoices): void
     {
-        $invoice = Invoice::find($this->invoiceId);
+        $invoice = $invoices->find($this->invoiceId);
 
-        if (! $invoice || $invoice->status !== 'open' || (int) $invoice->amount_due <= 0) {
+        if ($invoice === null || $invoice->status !== 'open' || $invoice->amountDue <= 0) {
             return;
         }
 
@@ -49,6 +49,6 @@ class InitiateInvoicePaymentJob extends TenantAwareJob
             return;
         }
 
-        $initiatePayment->execute((string) $invoice->id);
+        $initiatePayment->execute($invoice->id);
     }
 }

@@ -11,6 +11,6 @@ class GeneratePdfForFinalizedInvoice
 {
     public function handle(InvoiceFinalized $event): void
     {
-        GenerateInvoicePdfJob::dispatch((string) $event->invoice->tenant_id, (string) $event->invoice->id);
+        GenerateInvoicePdfJob::dispatch($event->tenantId, $event->invoiceId);
     }
 }

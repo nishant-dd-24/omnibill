@@ -69,4 +69,19 @@ class Invoice extends Model
     {
         return $this->hasMany(CreditNote::class);
     }
+
+    /**
+     * The ids its domain events carry: new SomeEvent(...$model->eventIds()).
+     *
+     * @return array{string, string, string, string|null}
+     */
+    public function eventIds(): array
+    {
+        return [
+            (string) $this->id,
+            (string) $this->tenant_id,
+            (string) $this->customer_id,
+            $this->subscription_id !== null ? (string) $this->subscription_id : null,
+        ];
+    }
 }

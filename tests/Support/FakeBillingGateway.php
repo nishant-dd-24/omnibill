@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
-use Modules\Subscription\Application\Adapters\BillingGatewayInterface;
+use Modules\Payment\Application\Adapters\BillingGatewayInterface;
 
 /**
  * Stands in for Stripe in tests: nothing is sent and nobody is charged.
