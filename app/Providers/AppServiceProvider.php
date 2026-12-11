@@ -75,6 +75,13 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->ip());
         });
 
+        // Password guessing: 5 tries a minute per e-mail and IP.
+        RateLimiter::for('login', function (Request $request) {
+            $email = $request->input('email');
+
+            return Limit::perMinute(5)->by(Str::lower(is_string($email) ? $email : '').'|'.$request->ip());
+        });
+
         Str::createUuidsUsing(function () {
             return Uuid::uuid7();
         });
