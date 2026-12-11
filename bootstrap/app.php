@@ -20,6 +20,9 @@ return Application::configure(basePath: dirname(__DIR__))
             CorrelationIdMiddleware::class,
             TenantResolutionMiddleware::class,
         ]);
+
+        // Applies the 'api' limiter defined in AppServiceProvider.
+        $middleware->throttleApi();
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
