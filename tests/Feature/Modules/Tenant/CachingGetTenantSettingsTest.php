@@ -15,7 +15,8 @@ it('returns the tenant\'s settings themselves, as the contract says', function (
     app()->instance(CurrentTenant::class, new CurrentTenant($tenant->id));
     $settings = (new CachingGetTenantSettings)->execute($tenant->id);
 
-    expect($settings)->toBe(['webhook_url' => 'https://hooks.example.com/x', 'rate_limit' => 50]);
+    // PostgreSQL's jsonb keeps keys in its own order, so compare without order.
+    expect($settings)->toEqual(['webhook_url' => 'https://hooks.example.com/x', 'rate_limit' => 50]);
 });
 
 it('returns an empty array for a tenant with no settings', function () {
