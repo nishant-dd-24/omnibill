@@ -3,6 +3,7 @@
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\User;
 use Modules\Subscription\Domain\Models\Plan;
 use Modules\Subscription\Domain\Models\Price;
@@ -31,6 +32,7 @@ it('can list active plans for tenants', function () {
 it('can create a plan as super admin', function () {
     /** @var TestCase $this */
     $user = User::factory()->create(['tenant_id' => Str::uuid()->toString()]);
+    $user->roles()->create(['role' => Role::SUPER_ADMIN->value]);
 
     $response = $this->actingAs($user)->postJson('/api/v1/admin/plans', [
         'name' => 'Pro Plan',
@@ -41,3 +43,22 @@ it('can create a plan as super admin', function () {
     $response->assertStatus(201)
         ->assertJsonPath('data.name', 'Pro Plan');
 });
+
+it('forbids plan creation for users who are not super admins', function (?Role $role) {
+    /** @var TestCase $this */
+    $user = User::factory()->create(['tenant_id' => Str::uuid()->toString()]);
+    if ($role !== null) {
+        $user->roles()->create(['role' => $role->value]);
+    }
+
+    $this->actingAs($user)->postJson('/api/v1/admin/plans', [
+        'name' => 'Sneaky Plan',
+        'is_active' => true,
+    ])->assertStatus(403);
+
+    expect(Plan::where('name', 'Sneaky Plan')->exists())->toBeFalse();
+})->with([
+    'no role' => [null],
+    'tenant admin' => [Role::TENANT_ADMIN],
+    'tenant user' => [Role::TENANT_USER],
+]);
