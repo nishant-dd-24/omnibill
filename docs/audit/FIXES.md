@@ -40,7 +40,8 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A2.5 Redis client default (his choice: switch to predis) | Fixed | chore(env): use the predis Redis client in .env.example |
 | F-A4.3 / F-A8.5 child tables outside the tenant rules (his choice: fix the medium findings) | Fixed | fix(rls): give line items and subscription items a company, and hide Stripe events from the app login |
 | F-A5.4 tenant rules never checked in a local run | Fixed | test: add composer test:pgsql so a local run can check the tenant rules |
-| F-A0.1 CI only on main | Fixed; runs on this branch now | ci: run the checks on every branch, not only main |
+| F-A0.1 CI only on main | Fixed; CI passes on this branch | ci: run the checks on every branch, not only main; ci: run the tests with the cache and queue that phpunit.xml sets |
+| New: the plan list failed after its first read with a Redis, file or database cache | Fixed; found by the first CI run on this branch | fix(catalog): cache the plan list as plain values so Redis can return it |
 | F-A10.3 README says Production Ready | Fixed | docs: describe the project as in development, not production ready |
 | F-A5.2 no test of the real login or webhook settings | Already fixed by the F-A3.1 and F-A2.1 commits: `tests/Feature/AuthTest.php` logs in through `POST /api/v1/login` and uses the token, and `StripeWebhookControllerTest` checks that the shipped config reads `STRIPE_WEBHOOK_SECRET` | none |
 
@@ -160,3 +161,6 @@ The rule in GEMINI.md, that modules talk only through application services and d
 ## CI on every branch
 
 - `.github/workflows/ci.yml` now runs on a push to any branch, and on pull requests to `main`. The repository is private, so each run uses GitHub Actions minutes from the account's monthly allowance.
+- CI used to force the Redis queue and cache for the tests. Queued jobs then never ran and rate limit counts carried over between tests, so 13 billing and login tests failed in CI only. The tests now run with the array cache and sync queue that `phpunit.xml` sets, as they do locally.
+- That first run also showed a real bug: `CatalogService` cached Eloquent models, and with `cache.serializable_classes` set to `false` a Redis, file or database cache returns them as `__PHP_Incomplete_Class`, so every plan list read after the first failed. The cache now holds plain values. `CatalogServiceTest` checks it with the file cache.
+- The CI run for commit 61417a3 on Dec 11 passed: Pint, PHPStan and every test on PostgreSQL 15 as a non-superuser login.
