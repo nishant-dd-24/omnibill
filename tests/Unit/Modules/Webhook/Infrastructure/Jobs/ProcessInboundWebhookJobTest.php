@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Modules\Customer\Domain\Models\Customer;
+use Modules\Payment\Application\Services\PaymentProcessor;
 use Modules\Payment\Domain\Events\PaymentSucceeded;
 use Modules\Payment\Domain\Models\Payment;
 use Modules\Tenant\Domain\Models\Tenant;
@@ -70,7 +71,7 @@ class ProcessInboundWebhookJobTest extends TestCase
         ]);
 
         $job = new ProcessInboundWebhookJob($webhookEvent->id);
-        $job->handle(app(PostgresRlsManager::class));
+        $job->handle(app(PostgresRlsManager::class), app(PaymentProcessor::class));
 
         $webhookEvent->refresh();
         $this->assertNotNull($webhookEvent->processed_at);
@@ -100,7 +101,7 @@ class ProcessInboundWebhookJobTest extends TestCase
         $webhookEvent = $this->createPaymentSucceededEvent('evt_unknown_123', 'pi_unknown_123');
 
         try {
-            (new ProcessInboundWebhookJob($webhookEvent->id))->handle(app(PostgresRlsManager::class));
+            (new ProcessInboundWebhookJob($webhookEvent->id))->handle(app(PostgresRlsManager::class), app(PaymentProcessor::class));
             $this->fail('Expected the job to fail so the queue retries it.');
         } catch (PaymentNotFoundForWebhook $e) {
             $this->assertStringContainsString('pi_unknown_123', $e->getMessage());
@@ -153,7 +154,7 @@ class ProcessInboundWebhookJobTest extends TestCase
         ]);
 
         $job = new ProcessInboundWebhookJob($webhookEvent->id);
-        $job->handle(app(PostgresRlsManager::class));
+        $job->handle(app(PostgresRlsManager::class), app(PaymentProcessor::class));
 
         Event::assertNotDispatched(PaymentSucceeded::class);
     }
