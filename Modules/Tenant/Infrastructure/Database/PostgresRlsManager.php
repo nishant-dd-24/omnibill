@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Tenant\Infrastructure\Database;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class PostgresRlsManager
 {
@@ -19,11 +20,16 @@ class PostgresRlsManager
 
     public function setTenantContext(string $tenantId): void
     {
+        if (! Str::isUuid($tenantId)) {
+            throw new \InvalidArgumentException('Tenant id must be a UUID.');
+        }
+
         if (! $this->isPgsql()) {
             return;
         }
         DB::statement("SET omnibill.bypass_rls = 'off'");
-        DB::statement("SET omnibill.current_tenant_id = '{$tenantId}'");
+        // Bound parameter: the value never becomes part of the SQL text.
+        DB::select("SELECT set_config('omnibill.current_tenant_id', ?, false)", [$tenantId]);
     }
 
     public function clearTenantContext(): void
