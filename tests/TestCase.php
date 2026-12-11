@@ -8,6 +8,7 @@ use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Modules\Customer\Domain\Models\Customer;
 use Modules\IdentityAccess\Domain\Models\User;
 use Modules\Subscription\Domain\Models\Plan;
@@ -28,6 +29,9 @@ abstract class TestCase extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Tests must not reach real services; fake each call a test needs.
+        Http::preventStrayRequests();
 
         try {
             $rlsManager = app(PostgresRlsManager::class);
