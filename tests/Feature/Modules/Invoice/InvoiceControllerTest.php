@@ -2,6 +2,7 @@
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Customer\Domain\Models\Customer;
 use Modules\IdentityAccess\Domain\Models\User;
@@ -93,6 +94,9 @@ it('can finalize an invoice', function () {
 });
 
 it('uses idempotency for finalizing invoice', function () {
+    // Finalizing queues the invoice PDF, which is stored on the s3 disk.
+    Storage::fake('s3');
+
     [$tenantId, $user, $customer] = setupInvoiceTest();
 
     $invoice = Invoice::factory()->create([
