@@ -175,7 +175,7 @@ OmniBill is built for production operations (Phase 6 implementation):
 - **Laravel Pulse** (`/pulse`), **Horizon** (`/horizon`) and **Telescope** (`/telescope`): queue, slow query and business metric (MRR) dashboards. Locally (`APP_ENV=local`) anyone can open them. Elsewhere only super admins may, and the dashboards use the browser (session) login, which OmniBill does not have yet: the API uses tokens. So on a server they stay closed for now; `php artisan horizon:status` and `php artisan health:list` work there.
 - **Spatie Health Checks**: checks PostgreSQL, Redis, the queues and the Stripe API. `GET /api/v1/health` is public and returns only `{"status": "ok" | "failing", "checked_at": ...}` (30 calls a minute per address); `php artisan health:list` shows each check's result.
 - **Context Tracing**: Fully threaded `correlation_id` and `tenant_id` propagation across standard logs, queues, and HTTP boundaries.
-- **Disaster Recovery**: Automated database backups and S3 retention scheduled daily via `spatie/laravel-backup`.
+- **Disaster Recovery**: `spatie/laravel-backup` backs up the database daily at 02:00 and deletes old backups at 01:00. Backups go to the disks in `BACKUP_DISKS` (default `local`); set `BACKUP_DISKS=s3` to keep them on S3.
 
 ## Security
 
