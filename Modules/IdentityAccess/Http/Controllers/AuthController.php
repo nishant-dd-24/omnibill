@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\IdentityAccess\Http\Controllers;
 
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Hash;
 use Modules\IdentityAccess\Application\Services\TokenManager;
@@ -36,9 +37,9 @@ class AuthController extends Controller
         ]);
     }
 
-    public function logout(): JsonResponse
+    public function logout(Request $request): JsonResponse
     {
-        $user = request()->user();
+        $user = $request->user();
         if ($user instanceof User) {
             $this->tokenManager->revokeCurrent($user);
         }
@@ -46,8 +47,8 @@ class AuthController extends Controller
         return response()->json(['message' => 'Logged out successfully']);
     }
 
-    public function me(): JsonResponse
+    public function me(Request $request): JsonResponse
     {
-        return response()->json(['data' => request()->user()]);
+        return response()->json(['data' => $request->user()]);
     }
 }
