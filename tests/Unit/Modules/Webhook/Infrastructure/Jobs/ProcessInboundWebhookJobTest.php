@@ -12,6 +12,8 @@ use Modules\Customer\Domain\Models\Customer;
 use Modules\Payment\Domain\Events\PaymentSucceeded;
 use Modules\Payment\Domain\Models\Payment;
 use Modules\Tenant\Domain\Models\Tenant;
+use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Webhook\Domain\Exceptions\PaymentNotFoundForWebhook;
 use Modules\Webhook\Domain\Models\WebhookEvent;
 use Modules\Webhook\Infrastructure\Jobs\ProcessInboundWebhookJob;
 use Tests\TestCase;
@@ -68,7 +70,7 @@ class ProcessInboundWebhookJobTest extends TestCase
         ]);
 
         $job = new ProcessInboundWebhookJob($webhookEvent->id);
-        $job->handle();
+        $job->handle(app(PostgresRlsManager::class));
 
         $webhookEvent->refresh();
         $this->assertNotNull($webhookEvent->processed_at);
@@ -76,6 +78,66 @@ class ProcessInboundWebhookJobTest extends TestCase
         Event::assertDispatched(PaymentSucceeded::class, function ($event) use ($payment, $tenant) {
             return $event->paymentId === $payment->id && $event->tenantId === $tenant->id;
         });
+    }
+
+    public function test_it_finds_the_payment_when_run_on_the_queue(): void
+    {
+        Event::fake([PaymentSucceeded::class]);
+        $payment = $this->createPayment('pi_queued_123');
+        $webhookEvent = $this->createPaymentSucceededEvent('evt_queued_123', 'pi_queued_123');
+
+        // On the queue the job runs as the app's role, with no tenant set.
+        dispatch_sync(new ProcessInboundWebhookJob($webhookEvent->id));
+
+        $this->assertNotNull($webhookEvent->fresh()?->processed_at);
+        Event::assertDispatched(PaymentSucceeded::class, fn ($event) => $event->paymentId === $payment->id
+            && $event->tenantId === $payment->tenant_id);
+    }
+
+    public function test_it_does_not_mark_the_event_processed_when_no_payment_matches(): void
+    {
+        Event::fake([PaymentSucceeded::class]);
+        $webhookEvent = $this->createPaymentSucceededEvent('evt_unknown_123', 'pi_unknown_123');
+
+        try {
+            (new ProcessInboundWebhookJob($webhookEvent->id))->handle(app(PostgresRlsManager::class));
+            $this->fail('Expected the job to fail so the queue retries it.');
+        } catch (PaymentNotFoundForWebhook $e) {
+            $this->assertStringContainsString('pi_unknown_123', $e->getMessage());
+        }
+
+        $this->assertNull($webhookEvent->fresh()?->processed_at);
+        Event::assertNotDispatched(PaymentSucceeded::class);
+    }
+
+    private function createPayment(string $paymentIntentId): Payment
+    {
+        $tenant = Tenant::create(['name' => 'Queued Tenant', 'status' => 'active']);
+        $customer = Customer::create([
+            'tenant_id' => $tenant->id,
+            'name' => 'Queued Customer',
+            'email' => 'queued@example.com',
+            'status' => 'active',
+        ]);
+
+        return Payment::withoutGlobalScopes()->create([
+            'tenant_id' => $tenant->id,
+            'customer_id' => $customer->id,
+            'stripe_payment_intent_id' => $paymentIntentId,
+            'amount' => 1000,
+            'currency' => 'usd',
+            'status' => 'pending',
+        ]);
+    }
+
+    private function createPaymentSucceededEvent(string $eventId, string $paymentIntentId): WebhookEvent
+    {
+        return WebhookEvent::create([
+            'provider' => 'stripe',
+            'provider_event_id' => $eventId,
+            'event_type' => 'payment_intent.succeeded',
+            'payload' => ['data' => ['object' => ['id' => $paymentIntentId]]],
+        ]);
     }
 
     public function test_it_does_not_process_already_processed_event(): void
@@ -91,7 +153,7 @@ class ProcessInboundWebhookJobTest extends TestCase
         ]);
 
         $job = new ProcessInboundWebhookJob($webhookEvent->id);
-        $job->handle();
+        $job->handle(app(PostgresRlsManager::class));
 
         Event::assertNotDispatched(PaymentSucceeded::class);
     }
