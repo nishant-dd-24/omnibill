@@ -38,6 +38,11 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A10.4 modules reaching into each other's models (his choice: keep the strict rule) | Fixed; the Subscription arch test passes unedited | test(arch): check that modules only use each other's services and events, then three refactor commits |
 | F-A2.3, F-A2.4, F-A10.5 Docker setup, and F-A2.7 unpinned images (his choice: fix the Docker setup) | Fixed; database, storage and config checked here; the image build is still his to run | fix(docker): install packages, pin images, and replace MinIO and MailHog |
 | F-A2.5 Redis client default (his choice: switch to predis) | Fixed | chore(env): use the predis Redis client in .env.example |
+| F-A4.3 / F-A8.5 child tables outside the tenant rules (his choice: fix the medium findings) | Fixed | fix(rls): give line items and subscription items a company, and hide Stripe events from the app login |
+| F-A5.4 tenant rules never checked in a local run | Fixed | test: add composer test:pgsql so a local run can check the tenant rules |
+| F-A0.1 CI only on main | Fixed; runs on this branch now | ci: run the checks on every branch, not only main |
+| F-A10.3 README says Production Ready | Fixed | docs: describe the project as in development, not production ready |
+| F-A5.2 no test of the real login or webhook settings | Already fixed by the F-A3.1 and F-A2.1 commits: `tests/Feature/AuthTest.php` logs in through `POST /api/v1/login` and uses the token, and `StripeWebhookControllerTest` checks that the shipped config reads `STRIPE_WEBHOOK_SECRET` | none |
 
 ## Still failing on purpose
 
@@ -45,13 +50,13 @@ Nothing. Every test passes on SQLite and on PostgreSQL 15.
 
 ## Waiting on a decision
 
-Nothing.
+- How long an API token lasts (F-A9.7)
 
 ## Not fixed yet
 
 These findings in FINDINGS.md have no fix on this branch.
 
-- Medium: F-A0.1 (CI runs only on `main`), F-A4.3 / F-A8.5 (three child tables have no `tenant_id` and no RLS), F-A5.2 (no test of the real login flow or the real webhook config; the later fixes for F-A3.1 and F-A2.1 added some of this), F-A5.4 (the RLS isolation test is skipped on SQLite), F-A9.7 (API tokens never expire), F-A10.3 (README says "Production Ready").
+- Medium: F-A9.7 (API tokens never expire), waiting on how long a token should last.
 - Low: F-A1.3, F-A1.4, F-A2.6, F-A2.7 (`APP_NAME=Laravel`), F-A3.5, F-A4.4, F-A6.1, F-A6.2, F-A8.6, F-A8.7, F-A9.8, F-A9.9, F-A9.10, F-A9.11, F-A10.6, F-A10.7, F-A10.8.
 
 ## How the two database logins work
@@ -133,9 +138,25 @@ The rule in GEMINI.md, that modules talk only through application services and d
 - **Checked here on Dec 11:** `docker compose config`; the database script on `postgres:15.20-alpine`, then migrate and seed as `omnibill_system`, the app login seeing no rows without a company, and the full suite (209 tests) passing with the system login not a superuser; SeaweedFS starting, the bucket created and created again without error, wrong keys refused, and a PDF saved through the app's `s3` disk and still there after a restart; `artisan package:discover` running with no `.env`, as the image build does.
 - **Not checked here:** building the app image. This container cannot reach Alpine's package server or PECL, so `apk add` and `pecl install` fail here.
 - **Still to do, by Nishant, on his laptop:**
-  1. If you have run the old Docker setup before, its database volume still has the old logins, and the setup script runs only on an empty volume. `docker compose down -v` deletes the local database, Redis and storage volumes so the next start begins fresh. Skip it if you have never started the stack.
+  1. If you have run the old Docker setup before, its database volume still has the old logins and no `omnibill_testing` database, and the setup scripts run only on an empty volume. `docker compose down -v` deletes the local database, Redis and storage volumes so the next start begins fresh. Skip it if you have never started the stack.
   2. `cp .env.example .env` (or set `DB_SYSTEM_USERNAME=omnibill_system`, `MAIL_HOST=mailpit` and `AWS_ENDPOINT=http://s3:8333` in your `.env`).
   3. `docker compose up -d --build`, then `docker compose ps -a`: `deps` and `s3-bucket` should show "Exited (0)", and the rest "Up".
   4. `docker compose exec app php artisan key:generate` and `docker compose exec app php artisan migrate --database=pgsql_system --seed`.
   5. Open http://localhost:8000/up, and `docker compose logs worker` should show Horizon running.
   6. `docker compose down` when you are done.
+
+## Company rules on child tables and Stripe events
+
+- `invoice_line_items` and `subscription_items` have a `tenant_id`, filled from the parent invoice or subscription when a row is created. On PostgreSQL a foreign key on `(parent id, tenant_id)` makes it always match the parent, and the same row level security policy as the other company tables applies.
+- `webhook_events` holds raw Stripe events, which belong to no single company. Row level security is on with no policy, so the app's login sees and changes none of it. `RecordInboundWebhookService` and `ProcessInboundWebhookJob` read and write it through `executeBypassed()` on the system login.
+- `tests/Feature/Architecture/ChildTableIsolationTest.php` checks all of this.
+
+## Running the tenant rule tests locally
+
+- `docker compose exec app composer test:pgsql` runs the whole suite on PostgreSQL as the app's role, against the `omnibill_testing` database that `docker/postgres/initdb/02-testing-database.sql` creates. Your development database is not touched.
+- An existing Docker database volume does not get the new database; see step 1 of the Docker steps above.
+- Checked here on Dec 11 on a fresh `postgres:15.20-alpine` set up by the two scripts: 214 of 214 pass, and the development database stayed empty.
+
+## CI on every branch
+
+- `.github/workflows/ci.yml` now runs on a push to any branch, and on pull requests to `main`. The repository is private, so each run uses GitHub Actions minutes from the account's monthly allowance.
