@@ -6,6 +6,7 @@ namespace Modules\Shared\Infrastructure\Database;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Shared\Domain\Contracts\TenantDatabase;
 
 /**
  * Sets the tenant that PostgreSQL row level security lets the app see.
@@ -16,7 +17,7 @@ use Illuminate\Support\Str;
  * BYPASSRLS attribute. Nothing the app's login can run in SQL turns the
  * rules off.
  */
-class PostgresRlsManager
+class PostgresRlsManager implements TenantDatabase
 {
     public const SYSTEM_CONNECTION = 'pgsql_system';
 

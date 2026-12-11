@@ -11,6 +11,6 @@ class SendPaymentFailedEmail
 {
     public function handle(InvoicePaymentFailed $event): void
     {
-        SendPaymentFailedEmailJob::dispatch((string) $event->invoice->tenant_id, (string) $event->invoice->id);
+        SendPaymentFailedEmailJob::dispatch($event->tenantId, $event->invoiceId);
     }
 }

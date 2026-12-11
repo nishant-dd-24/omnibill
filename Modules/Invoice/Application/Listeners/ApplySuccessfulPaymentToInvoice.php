@@ -8,7 +8,6 @@ use Illuminate\Support\Facades\DB;
 use Modules\Invoice\Domain\Events\InvoicePaid;
 use Modules\Invoice\Domain\Models\Invoice;
 use Modules\Payment\Domain\Events\PaymentSucceeded;
-use Modules\Payment\Domain\Models\Payment;
 
 /**
  * Records a successful payment on its invoice, and marks the invoice paid
@@ -20,21 +19,19 @@ class ApplySuccessfulPaymentToInvoice
 
     public function handle(PaymentSucceeded $event): void
     {
-        $payment = Payment::find($event->paymentId);
-
-        if (! $payment || ! $payment->invoice_id) {
+        if ($event->invoiceId === null) {
             return;
         }
 
-        DB::transaction(function () use ($payment) {
+        DB::transaction(function () use ($event) {
             /** @var Invoice|null $invoice */
-            $invoice = Invoice::whereKey($payment->invoice_id)->lockForUpdate()->first();
+            $invoice = Invoice::whereKey($event->invoiceId)->lockForUpdate()->first();
 
             if (! $invoice || ! in_array($invoice->status, self::PAYABLE_STATUSES, true)) {
                 return;
             }
 
-            $amountPaid = (int) $invoice->amount_paid + (int) $payment->amount;
+            $amountPaid = (int) $invoice->amount_paid + $event->amount;
             $amountDue = max(0, (int) $invoice->total - $amountPaid);
 
             $invoice->amount_paid = $amountPaid;
@@ -48,7 +45,7 @@ class ApplySuccessfulPaymentToInvoice
             $invoice->save();
 
             if ($amountDue === 0) {
-                DB::afterCommit(fn () => event(new InvoicePaid($invoice)));
+                DB::afterCommit(fn () => event(new InvoicePaid(...$invoice->eventIds())));
             }
         });
     }

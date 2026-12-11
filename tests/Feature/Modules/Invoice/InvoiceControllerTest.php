@@ -88,7 +88,7 @@ it('can finalize an invoice', function () {
         ->assertJsonPath('data.status', 'open');
 
     Event::assertDispatched(InvoiceFinalized::class, function ($event) use ($invoice) {
-        return $event->invoice->id === $invoice->id;
+        return $event->invoiceId === $invoice->id;
     });
 });
 
