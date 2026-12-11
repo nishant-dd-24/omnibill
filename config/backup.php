@@ -11,6 +11,11 @@ use Spatie\Backup\Tasks\Cleanup\Strategies\DefaultStrategy;
 use Spatie\Backup\Tasks\Monitor\HealthChecks\MaximumAgeInDays;
 use Spatie\Backup\Tasks\Monitor\HealthChecks\MaximumStorageInMegabytes;
 
+$backupDisks = array_values(array_filter(array_map(
+    'trim',
+    explode(',', (string) env('BACKUP_DISKS', 'local'))
+)));
+
 return [
 
     'backup' => [
@@ -161,11 +166,10 @@ return [
             'filename_prefix' => '',
 
             /*
-             * The disk names on which the backups will be stored.
+             * The disk names on which the backups will be stored: BACKUP_DISKS,
+             * comma separated (for example s3), or the local disk.
              */
-            'disks' => [
-                'local',
-            ],
+            'disks' => $backupDisks,
 
             /*
              * Determines whether to allow backups to continue when some targets fail instead of failing completely.
@@ -297,7 +301,7 @@ return [
     'monitor_backups' => [
         [
             'name' => env('APP_NAME', 'omnibill-backup'),
-            'disks' => ['local'],
+            'disks' => $backupDisks,
             'health_checks' => [
                 MaximumAgeInDays::class => 1,
                 MaximumStorageInMegabytes::class => 5000,
