@@ -39,4 +39,24 @@ class UserControllerTest extends TestCase
         $response->assertJsonPath('data.name', 'New User');
         $this->assertDatabaseHas('users', ['email' => 'new@example.com', 'tenant_id' => $admin->tenant_id]);
     }
+
+    public function test_tenant_admin_cannot_create_a_super_admin(): void
+    {
+        $admin = User::factory()->create([
+            'tenant_id' => Uuid::uuid7()->toString(),
+        ]);
+        $admin->roles()->create(['role' => Role::TENANT_ADMIN->value]);
+
+        $response = $this->actingAs($admin)->postJson('/api/v1/users', [
+            'name' => 'Escalated',
+            'email' => 'escalated@example.com',
+            'password' => 'password123',
+            'role' => Role::SUPER_ADMIN->value,
+        ], [
+            'X-Tenant-ID' => $admin->tenant_id,
+        ]);
+
+        $response->assertStatus(422);
+        $this->assertDatabaseMissing('users', ['email' => 'escalated@example.com']);
+    }
 }
