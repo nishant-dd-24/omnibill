@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use Dedoc\Scramble\Scramble;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobExceptionOccurred;
@@ -57,7 +58,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(HostResolver::class, DnsHostResolver::class);
         $this->app->bind(QueuesOutboundWebhooks::class, QueueOutboundWebhook::class);
         $this->app->bind(FindCustomer::class, CustomerDirectory::class);
-        $this->app->bind(TenantDatabase::class, fn ($app) => $app->make(PostgresRlsManager::class));
+        $this->app->bind(TenantDatabase::class, fn (Application $app) => $app->make(PostgresRlsManager::class));
         $this->app->bind(
             BillingGatewayInterface::class,
             StripeAdapter::class
@@ -140,7 +141,7 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Gate::define('viewPulse', function ($user = null) {
-            return $user !== null && $user->hasRole(Role::SUPER_ADMIN);
+            return $user instanceof User && $user->hasRole(Role::SUPER_ADMIN);
         });
 
         $checks = [

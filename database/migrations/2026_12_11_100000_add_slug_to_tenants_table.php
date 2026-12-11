@@ -21,7 +21,7 @@ return new class extends Migration
         $taken = [];
         DB::table('tenants')->orderBy('created_at')->orderBy('id')->select(['id', 'name'])
             ->each(function (object $tenant) use (&$taken): void {
-                $slug = TenantSlug::firstFree((string) $tenant->name, fn (string $s): bool => isset($taken[$s]));
+                $slug = TenantSlug::firstFree(is_scalar($tenant->name) ? (string) $tenant->name : '', fn (string $s): bool => isset($taken[$s]));
                 $taken[$slug] = true;
                 DB::table('tenants')->where('id', $tenant->id)->update(['slug' => $slug]);
             });
