@@ -63,9 +63,10 @@ jobs:
         DB_USERNAME: root
         DB_PASSWORD: password
         DB_TEST_APP_ROLE: omnibill_app
-        CACHE_STORE: redis
-        QUEUE_CONNECTION: redis
-        SESSION_DRIVER: redis
+        # Cache, queue and session stay as phpunit.xml sets them (array and
+        # sync): the tests expect jobs to run straight away and a fresh cache
+        # in each test. Caching a value that a serializing store such as
+        # Redis cannot return is covered by CatalogServiceTest.
         REDIS_HOST: 127.0.0.1
       run: |
         # root becomes the system login (owns the tables, BYPASSRLS, not a
