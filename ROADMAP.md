@@ -9,7 +9,7 @@ OmniBill is a production-grade, distributed-ready, multi-tenant SaaS billing pla
 - [x] High-Level Design (HLD) Finalized
 - [x] Low-Level Design (LLD) Finalized
 - [x] Software Requirements Specification (SRS) Finalized
-- [ ] Implementation Started
+- [x] Implementation Started
 
 ## Development Philosophy
 - **Architecture-First:** Follow the constraints laid out in the documentation. Do not invent functionality or deviate from the modular monolith boundaries.
