@@ -66,6 +66,15 @@
             "@php artisan config:clear --ansi @no_additional_args",
             "@php artisan test"
         ],
+        "test:pgsql": [
+            "@putenv DB_CONNECTION=pgsql",
+            "@putenv DB_DATABASE=omnibill_testing",
+            "@putenv DB_USERNAME=omnibill_system",
+            "@putenv DB_PASSWORD=secret",
+            "@putenv DB_TEST_APP_ROLE=omnibill_app",
+            "@php artisan config:clear --ansi @no_additional_args",
+            "@php vendor/bin/pest"
+        ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
@@ -100,5 +109,8 @@
         }
     },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "scripts-descriptions": {
+        "test:pgsql": "Run the tests on PostgreSQL, with the tenant rules, against the omnibill_testing database of the Docker stack."
+    }
 }

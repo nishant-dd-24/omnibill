@@ -143,7 +143,11 @@ OmniBill uses [Pest](https://pestphp.com/) for its elegant, expectation-based te
 ```bash
 docker compose exec app vendor/bin/pest
 ```
-The suite runs on SQLite by default. To run it on PostgreSQL, log in as the system role (BYPASSRLS) and set `DB_TEST_APP_ROLE` to the app's role; requests and jobs in the tests then run as that role, so row level security applies to them. The system role must be a member of the app's role (`GRANT omnibill_app TO omnibill`), as in the Docker setup and CI.
+The suite runs on SQLite by default, which has no row level security, so the tenant isolation tests are skipped there. Run them on PostgreSQL with:
+```bash
+docker compose exec app composer test:pgsql
+```
+That runs the whole suite on the `omnibill_testing` database (your development data is untouched), logged in as the system role (BYPASSRLS) with `DB_TEST_APP_ROLE` set to the app's role; requests and jobs in the tests then run as that role, so row level security applies to them. The system role must be a member of the app's role (`GRANT omnibill_app TO omnibill_system`), as in the Docker setup and CI.
 
 *To verify architectural boundaries specifically, run:* `docker compose exec app vendor/bin/pest --group arch`
 
