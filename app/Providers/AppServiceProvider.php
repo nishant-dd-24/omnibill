@@ -67,7 +67,10 @@ class AppServiceProvider extends ServiceProvider
             InvoiceRendererInterface::class,
             DompdfInvoiceRenderer::class
         );
-        $this->app->singleton(TenantConfig::class);
+        // Not a singleton: a queue worker or Octane serves many tenants from
+        // one container, and each TenantConfig reads the tenant bound when it
+        // is made. The settings themselves are cached by GetTenantSettings.
+        $this->app->bind(TenantConfig::class);
     }
 
     /**
