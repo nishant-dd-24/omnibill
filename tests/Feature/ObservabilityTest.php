@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Http;
 use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\User;
@@ -61,3 +62,17 @@ it('shows only the overall health status to the public', function () {
     expect($response->json('status'))->toBeIn(['ok', 'failing'])
         ->and($response->getContent())->not->toContain('checkResults');
 });
+
+// Horizon, Telescope and Pulse follow one rule outside local development:
+// super admins may open them, nobody else.
+it('lets only super admins open Horizon and Telescope', function (string $gate) {
+    $tenant = Tenant::create(['name' => 'Test Tenant', 'status' => 'Active']);
+    $admin = User::factory()->create(['tenant_id' => $tenant->id]);
+    $admin->roles()->create(['role' => Role::SUPER_ADMIN->value]);
+    $member = User::factory()->create(['tenant_id' => $tenant->id]);
+    $member->roles()->create(['role' => Role::TENANT_ADMIN->value]);
+
+    expect(Gate::forUser($admin)->allows($gate))->toBeTrue()
+        ->and(Gate::forUser($member)->allows($gate))->toBeFalse()
+        ->and(Gate::forUser(null)->allows($gate))->toBeFalse();
+})->with(['viewHorizon', 'viewTelescope']);

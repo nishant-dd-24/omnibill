@@ -5,6 +5,7 @@ namespace App\Providers;
 use Illuminate\Support\Facades\Gate;
 use Laravel\Horizon\Horizon;
 use Laravel\Horizon\HorizonApplicationServiceProvider;
+use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\User;
 
 class HorizonServiceProvider extends HorizonApplicationServiceProvider
@@ -28,10 +29,11 @@ class HorizonServiceProvider extends HorizonApplicationServiceProvider
      */
     protected function gate(): void
     {
+        // Super admins only, the same rule as Pulse. These dashboards use the
+        // web (session) login, which the API does not offer yet, so outside
+        // local development they stay closed until one is added.
         Gate::define('viewHorizon', function (?User $user = null) {
-            return in_array($user?->email, [
-                //
-            ]);
+            return $user !== null && $user->hasRole(Role::SUPER_ADMIN);
         });
     }
 }
