@@ -66,8 +66,6 @@ return new class extends Migration
                         USING (
                             current_setting('omnibill.bypass_rls', true) = 'on'
                             OR
-                            (tenant_id IS NULL AND current_setting('omnibill.bypass_rls', true) = 'on')
-                            OR
                             (tenant_id IS NOT NULL AND tenant_id = NULLIF(current_setting('omnibill.current_tenant_id', true), '')::uuid)
                         );
                 SQL);
