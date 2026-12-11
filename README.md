@@ -131,7 +131,7 @@ Frictionless developer onboarding is a priority. OmniBill is containerized out o
 5. **Generate Keys & Migrate the Database:**
    ```bash
    docker compose exec app php artisan key:generate
-   docker compose exec app php artisan migrate --seed
+   docker compose exec app php artisan migrate --database=pgsql_system --seed
    ```
 
 The API is now running locally at `http://localhost:8000`.
@@ -145,6 +145,8 @@ OmniBill uses [Pest](https://pestphp.com/) for its elegant, expectation-based te
 ```bash
 docker compose exec app vendor/bin/pest
 ```
+The suite runs on SQLite by default. To run it on PostgreSQL, log in as the system role (BYPASSRLS) and set `DB_TEST_APP_ROLE` to the app's role; requests and jobs in the tests then run as that role, so row level security applies to them. The system role must be a member of the app's role (`GRANT omnibill_app TO omnibill`), as in the Docker setup and CI.
+
 *To verify architectural boundaries specifically, run:* `docker compose exec app vendor/bin/pest --group arch`
 
 ### Static Analysis & Formatting
@@ -176,7 +178,9 @@ OmniBill is built for production operations (Phase 6 implementation):
 
 Security is foundational, not bolted on.
 > [!IMPORTANT]
-> **Tenant Isolation:** A Global Eloquent Scope (`TenantScope`) implicitly appends `WHERE tenant_id = ?` to all relevant queries. This is reinforced at the database layer by **PostgreSQL Row-Level Security (RLS)**. RLS completely prevents access to cross-tenant data even if application-level checks are inadvertently bypassed. Under no circumstances should `withoutGlobalScope(TenantScope::class)` be executed outside of explicit Admin reporting CLI commands (which run under an explicitly bypassed RLS context).
+> **Tenant Isolation:** A Global Eloquent Scope (`TenantScope`) implicitly appends `WHERE tenant_id = ?` to all relevant queries. This is reinforced at the database layer by **PostgreSQL Row-Level Security (RLS)**. RLS completely prevents access to cross-tenant data even if application-level checks are inadvertently bypassed. Under no circumstances should `withoutGlobalScope(TenantScope::class)` be executed outside of explicit Admin reporting CLI commands.
+>
+> **Two database logins:** the app connects as `DB_USERNAME`, which can only read and write rows and is always subject to RLS. Work that must see every tenant (migrations, seeding, background jobs that start without a tenant) runs through `PostgresRlsManager::executeBypassed()` on the `pgsql_system` connection, which logs in as `DB_SYSTEM_USERNAME`, a role with `BYPASSRLS`. Nothing the app's login can run in SQL turns RLS off. Run migrations with `php artisan migrate --database=pgsql_system`. The local Docker setup creates both logins (`docker/postgres/initdb`); an existing database volume needs that script run once by hand.
 
 - **Idempotency**: `IdempotencyMiddleware` guards all POST/PUT/PATCH/DELETE endpoints to prevent double-billing and replay attacks.
 - **IDOR Protection**: Resources are strictly bounded by Tenant IDs preventing cross-tenant URL manipulation.
