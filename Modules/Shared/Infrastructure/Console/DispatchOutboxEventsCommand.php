@@ -9,10 +9,10 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Modules\Shared\Domain\Constants\QueueName;
+use Modules\Shared\Domain\Contracts\QueuesOutboundWebhooks;
 use Modules\Shared\Domain\Models\OutboxEvent;
+use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
 use Modules\Shared\Infrastructure\Jobs\ProcessOutboxEventJob;
-use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
-use Modules\Webhook\Infrastructure\Jobs\DeliverOutboundWebhookJob;
 
 class DispatchOutboxEventsCommand extends Command
 {
@@ -20,13 +20,13 @@ class DispatchOutboxEventsCommand extends Command
 
     protected $description = 'Polls the outbox_events table and dispatches events to the appropriate queues';
 
-    public function handle(PostgresRlsManager $rlsManager): int
+    public function handle(PostgresRlsManager $rlsManager, QueuesOutboundWebhooks $webhooks): int
     {
         $limit = (int) $this->option('limit');
 
         // The outbox holds every tenant's rows, and the tenant rules hide
         // them all from the app's login, so read it on the system connection.
-        $dispatched = $rlsManager->executeBypassed(fn () => DB::transaction(function () use ($limit) {
+        $dispatched = $rlsManager->executeBypassed(fn () => DB::transaction(function () use ($limit, $webhooks) {
             $events = OutboxEvent::withoutGlobalScopes()
                 ->whereNull('processed_at')
                 ->orderBy('created_at', 'asc')
@@ -40,7 +40,7 @@ class DispatchOutboxEventsCommand extends Command
             /** @var OutboxEvent $event */
             foreach ($events as $event) {
                 try {
-                    $this->dispatchEvent($event);
+                    $this->dispatchEvent($event, $webhooks);
 
                     $event->update(['processed_at' => now()]);
                     $count++;
@@ -60,7 +60,7 @@ class DispatchOutboxEventsCommand extends Command
         return self::SUCCESS;
     }
 
-    private function dispatchEvent(OutboxEvent $event): void
+    private function dispatchEvent(OutboxEvent $event, QueuesOutboundWebhooks $webhooks): void
     {
         $queue = $event->queue ?? QueueName::DEFAULT;
 
@@ -70,8 +70,7 @@ class DispatchOutboxEventsCommand extends Command
         if ($queue === QueueName::WEBHOOKS_OUTBOUND) {
             // The outbox row's id doubles as the delivery's id, so a row sent
             // twice is recorded as one delivery.
-            DeliverOutboundWebhookJob::dispatch((string) $event->tenant_id, $event->event_name, $payload, (string) $event->id)
-                ->onQueue($queue);
+            $webhooks->queue((string) $event->tenant_id, $event->event_name, $payload, (string) $event->id, $queue);
 
             return;
         }
