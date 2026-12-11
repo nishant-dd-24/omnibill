@@ -115,6 +115,16 @@ class AppServiceProvider extends ServiceProvider
             return $user instanceof User && $user->hasRole(Role::SUPER_ADMIN);
         });
 
+        // Members manage billing; only a tenant admin changes where the
+        // tenant's events are sent or reads who did what.
+        Gate::define('manageWebhookConfig', function ($user = null) {
+            return $user instanceof User && $user->hasRole(Role::TENANT_ADMIN);
+        });
+
+        Gate::define('viewAuditLog', function ($user = null) {
+            return $user instanceof User && $user->hasRole(Role::TENANT_ADMIN);
+        });
+
         Gate::define('viewPulse', function ($user = null) {
             return $user !== null && $user->hasRole(Role::SUPER_ADMIN);
         });
