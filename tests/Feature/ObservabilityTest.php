@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\User;
 use Modules\Tenant\Domain\Models\Tenant;
@@ -39,6 +40,9 @@ it('prevents unauthenticated users from viewing pulse dashboard', function () {
 });
 
 it('returns healthy status on health check json route', function () {
+    // The Ping check calls api.stripe.com; keep the test off the network.
+    Http::fake(['api.stripe.com*' => Http::response('', 200)]);
+
     $response = getJson('/api/v1/health');
 
     $response->assertStatus(200);
