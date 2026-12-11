@@ -35,8 +35,6 @@ class UserControllerTest extends TestCase
             'X-Tenant-ID' => $admin->tenant_id,
         ]);
 
-        $response->dump();
-
         $response->assertStatus(201);
         $response->assertJsonPath('data.name', 'New User');
         $this->assertDatabaseHas('users', ['email' => 'new@example.com', 'tenant_id' => $admin->tenant_id]);
