@@ -93,3 +93,15 @@ Real runs: `phpstan analyse` (PHPStan 2.2.5 via Larastan 3.10, `level: 9`) → 0
 |----|-----|---------|----------|
 | F-A6.1 | Low | The README badge says "PHPStan Level Max", but the config is `level: 9`; PHPStan 2.x has level 10 (and `max`). Clean at 9 is still good. | `phpstan.neon:9`; `README.md:9` |
 | F-A6.2 | Low | `phpstan.neon` analyses `app/` and `Modules/` only, not `database/`, `routes/` or `tests/`; `check_imports.php` in the repo root is a one-off script (lists cross-module `use` statements) that nothing runs; its output is checked in A10. | `phpstan.neon:5-7`; `check_imports.php` |
+
+## A7. Dependency versions
+
+Real runs: `composer outdated --direct`; Pest with `--display-deprecations` on PostgreSQL (no deprecation lines printed).
+
+- Runtime is consistent with the target: `php: ^8.4`, Laravel 13 (`v13.21.1` locked), Pest 4 / PHPUnit 12 work on PHP 8.4.28.
+- 21 direct packages are behind. 17 are semver-safe updates, including `laravel/framework` 13.21.1 → 13.46.0, `predis/predis` 3.5.1 → 3.8.0, `laravel/sanctum` 4.3.3 → 4.5.0, `laravel/pulse` 1.7.4 → 1.12.0. Majors available: `pestphp/pest` 5, `phpunit/phpunit` 13, `stripe/stripe-php` 23.
+
+| ID | Sev | Finding | Evidence |
+|----|-----|---------|----------|
+| F-A7.1 | High | The semver-safe updates above clear most of the advisories in F-A1.2 (the critical `laravel/framework` and `predis/predis` ones are fixed in 13.27.0 and > 3.6.0). A `composer update` within the existing constraints is needed; it also fixes F-A1.1. | `composer outdated --direct`; `composer audit` affected-version ranges |
+| F-A7.2 | Low | `stripe/stripe-php` is two majors behind (21 → 23). A major bump changes API versions and needs its own change and Stripe test-mode check; not something to do blind. | `composer outdated --direct` |
