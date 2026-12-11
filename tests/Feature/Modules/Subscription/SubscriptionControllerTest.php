@@ -149,3 +149,30 @@ it('can cancel a subscription', function () {
     $response->assertStatus(200)
         ->assertJsonPath('data.status', 'canceled');
 });
+
+it('creates a subscription when the tenant comes only from the request header', function () {
+    $tenant = Tenant::create(['name' => 'Header Tenant', 'status' => 'active']);
+    $user = User::factory()->create(['tenant_id' => $tenant->id]);
+    $customer = Customer::factory()->create(['tenant_id' => $tenant->id]);
+    $plan = Plan::factory()->create(['is_active' => true]);
+    $price = Price::factory()->create(['plan_id' => $plan->id]);
+
+    // No CurrentTenant is bound up front: the middleware must be the only source.
+    app()->forgetInstance(CurrentTenant::class);
+
+    $response = test()->actingAs($user)
+        ->withHeaders([
+            'X-Tenant-ID' => $tenant->id,
+            'Idempotency-Key' => Str::uuid()->toString(),
+        ])
+        ->postJson('/api/v1/subscriptions', [
+            'customer_id' => $customer->id,
+            'plan_id' => $plan->id,
+            'items' => [
+                ['price_id' => $price->id, 'quantity' => 1],
+            ],
+        ]);
+
+    $response->assertStatus(201)
+        ->assertJsonPath('data.customer_id', $customer->id);
+});

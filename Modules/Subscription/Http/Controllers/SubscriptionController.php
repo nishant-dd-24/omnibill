@@ -25,7 +25,6 @@ class SubscriptionController extends Controller
         private readonly CreateSubscriptionService $createService,
         private readonly UpdateSubscriptionService $updateService,
         private readonly CancelSubscriptionService $cancelService,
-        private readonly CurrentTenant $currentTenant
     ) {}
 
     public function index(Request $request): AnonymousResourceCollection
@@ -36,9 +35,11 @@ class SubscriptionController extends Controller
         return SubscriptionResource::collection($query->cursorPaginate());
     }
 
-    public function store(StoreSubscriptionRequest $request): JsonResponse
+    public function store(StoreSubscriptionRequest $request, CurrentTenant $currentTenant): JsonResponse
     {
-        $tenantId = $this->currentTenant->id();
+        // Resolved per call, after TenantResolutionMiddleware has bound the tenant.
+        // Constructor injection runs before route middleware and sees no tenant.
+        $tenantId = $currentTenant->id();
         if (! $tenantId) {
             throw new \RuntimeException('No tenant context found.');
         }
