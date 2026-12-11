@@ -118,23 +118,21 @@ Frictionless developer onboarding is a priority. OmniBill is containerized out o
    # Update STRIPE_SECRET and STRIPE_WEBHOOK_SECRET in .env if needed
    ```
 
-3. **Spin up the Infrastructure:**
+3. **Build and start the stack:**
    ```bash
-   docker compose up -d
+   docker compose up -d --build
    ```
+   The first run builds the app image and installs the PHP packages into your checkout (the one-off `deps` service), so it takes a few minutes. It also creates the `local-bucket` storage bucket. The app and the queue worker start once both are done.
 
-4. **Install Dependencies:**
-   ```bash
-   docker compose exec app composer install
-   ```
-
-5. **Generate Keys & Migrate the Database:**
+4. **Generate Keys & Migrate the Database:**
    ```bash
    docker compose exec app php artisan key:generate
    docker compose exec app php artisan migrate --database=pgsql_system --seed
    ```
 
-The API is now running locally at `http://localhost:8000`.
+The API is now running locally at `http://localhost:8000`. E-mails the app sends are caught by Mailpit at `http://localhost:8025`, and invoice PDFs are saved to the S3-compatible store on port `8333`.
+
+Stop everything with `docker compose down`. Nothing in the stack starts by itself when your computer boots. If a PostgreSQL on your computer already uses port 5432, set `FORWARD_DB_PORT` (for example `FORWARD_DB_PORT=5433 docker compose up -d`).
 
 ## Development Workflow
 
@@ -180,7 +178,7 @@ Security is foundational, not bolted on.
 > [!IMPORTANT]
 > **Tenant Isolation:** A Global Eloquent Scope (`TenantScope`) implicitly appends `WHERE tenant_id = ?` to all relevant queries. This is reinforced at the database layer by **PostgreSQL Row-Level Security (RLS)**. RLS completely prevents access to cross-tenant data even if application-level checks are inadvertently bypassed. Under no circumstances should `withoutGlobalScope(TenantScope::class)` be executed outside of explicit Admin reporting CLI commands.
 >
-> **Two database logins:** the app connects as `DB_USERNAME`, which can only read and write rows and is always subject to RLS. Work that must see every tenant (migrations, seeding, background jobs that start without a tenant) runs through `PostgresRlsManager::executeBypassed()` on the `pgsql_system` connection, which logs in as `DB_SYSTEM_USERNAME`, a role with `BYPASSRLS`. Nothing the app's login can run in SQL turns RLS off. Run migrations with `php artisan migrate --database=pgsql_system`. The local Docker setup creates both logins (`docker/postgres/initdb`); an existing database volume needs that script run once by hand.
+> **Two database logins:** the app connects as `DB_USERNAME`, which can only read and write rows and is always subject to RLS. Work that must see every tenant (migrations, seeding, background jobs that start without a tenant) runs through `PostgresRlsManager::executeBypassed()` on the `pgsql_system` connection, which logs in as `DB_SYSTEM_USERNAME`, a role with `BYPASSRLS`. Nothing the app's login can run in SQL turns RLS off. Run migrations with `php artisan migrate --database=pgsql_system`. The local Docker setup creates both logins (`docker/postgres/initdb`), and neither is a superuser. That script runs only on an empty database volume.
 
 - **Idempotency**: `IdempotencyMiddleware` guards all POST/PUT/PATCH/DELETE endpoints to prevent double-billing and replay attacks.
 - **IDOR Protection**: Resources are strictly bounded by Tenant IDs preventing cross-tenant URL manipulation.
