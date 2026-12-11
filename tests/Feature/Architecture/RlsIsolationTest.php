@@ -13,7 +13,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     if (DB::getDriverName() !== 'pgsql') {
-        $this->markTestSkipped('RLS tests require PostgreSQL.');
+        $this->markTestSkipped('Row level security needs PostgreSQL: run composer test:pgsql.');
     }
 
     // Test setup runs as the system role, which sees every tenant.
