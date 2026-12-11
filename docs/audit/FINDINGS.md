@@ -84,3 +84,12 @@ Real runs:
 | F-A5.3 | Medium | A test calls the real Stripe API: `ObservabilityTest` hits `/api/v1/health`, whose `PingCheck` pings `https://api.stripe.com`. In this environment the proxy logged a refused connection to `api.stripe.com:443` during the run. Tests should not depend on the network. | `tests/Feature/ObservabilityTest.php:41-42`; `app/Providers/AppServiceProvider.php:113` |
 | F-A5.4 | Medium | `RlsIsolationTest`, the only database-level isolation test, is skipped under the default config, so a local `pest` run never checks RLS. Only CI (PostgreSQL) runs it. | `tests/Feature/Architecture/RlsIsolationTest.php:15`; SQLite run |
 | F-A5.5 | Low | Leftover debug and noise: `$response->dump()` in `UserControllerTest.php:38`; PHP warning "The use statement with non-compound name 'RuntimeException' has no effect" from `tests/Feature/AuditLogTest.php:7` on every run; `tests/Feature/ExampleTest.php` and `tests/Unit/ExampleTest.php` are framework stubs. | test output; files named |
+
+## A6. Static analysis and style
+
+Real runs: `phpstan analyse` (PHPStan 2.2.5 via Larastan 3.10, `level: 9`) → 0 errors. `pint --test` → pass. No `@phpstan-ignore` comments and no baseline file.
+
+| ID | Sev | Finding | Evidence |
+|----|-----|---------|----------|
+| F-A6.1 | Low | The README badge says "PHPStan Level Max", but the config is `level: 9`; PHPStan 2.x has level 10 (and `max`). Clean at 9 is still good. | `phpstan.neon:9`; `README.md:9` |
+| F-A6.2 | Low | `phpstan.neon` analyses `app/` and `Modules/` only, not `database/`, `routes/` or `tests/`; `check_imports.php` in the repo root is a one-off script (lists cross-module `use` statements) that nothing runs; its output is checked in A10. | `phpstan.neon:5-7`; `check_imports.php` |
