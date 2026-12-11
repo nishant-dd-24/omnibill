@@ -25,6 +25,7 @@ class AdminCatalogController extends Controller
     {
         Gate::authorize('manageCatalog');
 
+        /** @var array<string, mixed> $validated */
         $validated = $request->validate([
             'name' => 'required|string',
             'description' => 'nullable|string',

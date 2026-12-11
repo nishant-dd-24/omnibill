@@ -55,7 +55,11 @@ class ApiResponseHandler
     private static function getErrorCode(\Throwable $e): string
     {
         if (method_exists($e, 'getErrorCode')) {
-            return (string) $e->getErrorCode();
+            $code = $e->getErrorCode();
+
+            if (is_scalar($code)) {
+                return (string) $code;
+            }
         }
 
         if ($e instanceof ValidationException) {

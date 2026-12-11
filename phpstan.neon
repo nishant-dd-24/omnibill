@@ -8,4 +8,4 @@ parameters:
         - database/
         - routes/
 
-    level: 9
+    level: max
