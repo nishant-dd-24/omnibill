@@ -28,6 +28,10 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A10.1 part 1, payment results (his choice: connect all of billing, in order) | Fixed | feat(billing): settle invoices and send receipts from Stripe payment results |
 | Nested jobs wiped the tenant rules (found while wiring billing) | Fixed | fix(tenancy): keep the tenant's rules after a job runs inside its work |
 | F-A10.1 part 2, renewal cycle | Fixed | feat(billing): bill each subscription period and retry failed payments |
+| Tenant settings returned as the stored row (found while wiring webhooks) | Fixed | fix(tenant): return a tenant's settings, not the row that stores them |
+| Horizon and `composer dev` only worked the default queue | Fixed | fix(queue): have Horizon and the dev queue listener work every queue |
+| F-A10.1 part 3, outbound webhooks | Fixed | feat(webhooks): deliver signed billing webhooks to companies through the outbox |
+| F-A9.5 webhook URL could point at internal addresses (SSRF) | Fixed | same commit |
 
 ## Still failing on purpose
 
@@ -35,7 +39,6 @@ Each fix is its own commit with a test that failed before and passes after, unle
 
 ## Waiting on a decision
 
-- Wiring the billing workflow: chosen (all of it, in order). Parts 1 and 2 done; outbound webhooks next (F-A10.1)
 - Subdomain tenants: slug lookup or drop it; tenant status checks (F-A3.4, F-A8.4)
 - Module boundary rule (F-A10.4)
 - Invoice PDFs: add the S3 adapter or default to the local disk (F-A2.2)
@@ -66,3 +69,12 @@ Each fix is its own commit with a test that failed before and passes after, unle
 - `omnibill:orchestrate-dunning` runs daily at 03:00 (app time zone). An invoice whose payment failed is reopened and a new payment is requested once 3 days have passed since the last failure; after 3 failed payments it becomes `uncollectible` and its subscription ends. Both numbers are in `config/billing.php` (`BILLING_DUNNING_MAX_ATTEMPTS`, `BILLING_DUNNING_RETRY_AFTER_DAYS`).
 - The old dunning job only flipped failed payments back to `pending` without asking Stripe again; it is replaced.
 - Free periods (total 0) are not invoiced. Plan changes do not create proration invoices yet.
+
+## How outbound webhooks work now
+
+- A tenant admin sets a webhook URL with `PUT /api/v1/tenant/webhook-config`. The URL must be http or https and must resolve to a public address. The first save creates a signing secret (`whsec_...`), returned by the show and update endpoints; changing the URL keeps the secret.
+- When an invoice is finalized, paid or its payment fails, and when a subscription starts, becomes past due or is cancelled, a row is written to `outbox_events` (queue `webhooks-outbound`) for tenants that have a URL. Event types are `invoice.finalized.v1`, `invoice.paid.v1`, `invoice.payment_failed.v1`, `subscription.activated.v1`, `subscription.past_due.v1`, `subscription.cancelled.v1`.
+- `omnibill:dispatch-outbox` runs every minute on the system login, takes unsent rows (two runs never take the same row) and queues `DeliverOutboundWebhookJob`, using the row id as the delivery id so a row is delivered once.
+- The job checks the URL's address again before each send, pins the connection to that address, doesn't follow redirects and times out after 10 seconds. A private or internal address is refused and recorded on the delivery. Settings: `config/webhooks.php` (`WEBHOOKS_ALLOW_PRIVATE_URLS` for local development only, `WEBHOOKS_TIMEOUT`).
+- Each request carries `X-OmniBill-Signature` (HMAC-SHA256 of the raw body with the secret), `X-OmniBill-Event-Id` and `X-OmniBill-Event-Type`. Failed sends retry 3 times (10 s, 60 s, 300 s).
+- Not changed: the signing secret is stored as plain text in tenant settings (the SAD suggests encrypting it), and the outbox row is written just after the change commits, so a crash in between can lose one webhook.

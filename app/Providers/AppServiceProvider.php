@@ -28,6 +28,8 @@ use Modules\Subscription\Application\Adapters\BillingGatewayInterface;
 use Modules\Subscription\Infrastructure\Adapters\StripeAdapter;
 use Modules\Tenant\Infrastructure\CachingGetTenantSettings;
 use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Webhook\Infrastructure\Http\DnsHostResolver;
+use Modules\Webhook\Infrastructure\Http\HostResolver;
 use Ramsey\Uuid\Uuid;
 use Spatie\Health\Checks\Checks\CacheCheck;
 use Spatie\Health\Checks\Checks\DatabaseCheck;
@@ -44,6 +46,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(GetTenantSettings::class, CachingGetTenantSettings::class);
+        $this->app->bind(HostResolver::class, DnsHostResolver::class);
         $this->app->bind(
             BillingGatewayInterface::class,
             StripeAdapter::class

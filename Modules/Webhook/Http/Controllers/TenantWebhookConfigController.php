@@ -6,6 +6,7 @@ namespace Modules\Webhook\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Str;
 use Modules\Shared\Domain\Context\CurrentTenant;
 use Modules\Tenant\Application\Services\UpdateTenantSettingsService;
 use Modules\Tenant\Domain\Models\Tenant;
@@ -16,14 +17,7 @@ class TenantWebhookConfigController extends Controller
 {
     public function show(): JsonResponse
     {
-        /** @var TenantSettings|null $settings */
-        $settings = TenantSettings::first();
-
-        return response()->json([
-            'data' => [
-                'webhook_url' => $settings?->settings['webhook_url'] ?? null,
-            ],
-        ]);
+        return response()->json(['data' => $this->config()]);
     }
 
     public function update(
@@ -34,17 +28,31 @@ class TenantWebhookConfigController extends Controller
         /** @var Tenant $tenant */
         $tenant = Tenant::findOrFail($currentTenant->id());
 
-        $updateService->execute($tenant, [
-            'webhook_url' => $request->validated('webhook_url'),
-        ]);
+        $changes = ['webhook_url' => $request->validated('webhook_url')];
 
+        // Each webhook is signed with this secret so the company can check
+        // it came from OmniBill. It is made once and kept when the URL changes.
+        if (($this->config()['signing_secret'] ?? null) === null) {
+            $changes['webhook_secret'] = 'whsec_'.Str::random(40);
+        }
+
+        $updateService->execute($tenant, $changes);
+
+        return response()->json(['data' => $this->config()]);
+    }
+
+    /**
+     * @return array{webhook_url: mixed, signing_secret: mixed}
+     */
+    private function config(): array
+    {
         /** @var TenantSettings|null $settings */
         $settings = TenantSettings::first();
+        $values = is_array($settings?->settings) ? $settings->settings : [];
 
-        return response()->json([
-            'data' => [
-                'webhook_url' => $settings?->settings['webhook_url'] ?? null,
-            ],
-        ]);
+        return [
+            'webhook_url' => $values['webhook_url'] ?? null,
+            'signing_secret' => $values['webhook_secret'] ?? null,
+        ];
     }
 }
