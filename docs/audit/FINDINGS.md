@@ -55,3 +55,32 @@ Real runs with PHP 8.4, `REDIS_CLIENT=predis`, PostgreSQL 15 as a non-superuser 
 | F-A3.3 | High | `POST /api/v1/users` always fails with 500 "Tenant ID is missing". `UserController` takes `CreateUser` in its constructor; Laravel builds controllers while collecting route middleware, before `TenantResolutionMiddleware` binds `CurrentTenant`, so `CreateUser` receives an empty `CurrentTenant`. Shown by the excluded test `UserControllerTest::test_tenant_admin_can_create_user` (see A5). | `Modules/IdentityAccess/Http/Controllers/UserController.php:21`; `Modules/IdentityAccess/Application/Services/CreateUser.php:16,21-24`; test output |
 | F-A3.4 | High | Tenant resolution by subdomain cannot work. The middleware returns the first host label (a slug like `acme`) as the tenant id, but `tenant_id` columns are UUIDs. Real request with `Host: acme.omnibill.test`: 500 `invalid input syntax for type uuid: "acme"`. The same happens for any non-UUID `X-Tenant-ID`. | `app/Http/Middleware/TenantResolutionMiddleware.php:44-52`; curl output |
 | F-A3.5 | Low | Database error text (SQL, host, port, database name) is returned to the client when `APP_DEBUG=true`, which is the `.env.example` default. Correct in production if `APP_DEBUG=false`. | `app/Exceptions/ApiResponseHandler.php:68-73`; `.env.example:4` |
+
+## A4. Database
+
+Real runs on PostgreSQL 15.20 as role `app` (NOSUPERUSER, NOBYPASSRLS, owner of the database, same as CI):
+
+- `migrate:fresh` runs all 28 migrations; `db:seed` creates 1 tenant ("Acme Corp") and 1 user `test@example.com` with role `super_admin`.
+- RLS is enabled and forced on all 14 tables that have a `tenant_id` column, each with one `tenant_isolation_policy` (`pg_policies`).
+
+| ID | Sev | Finding | Evidence |
+|----|-----|---------|----------|
+| F-A4.1 | High | The RLS "defense in depth" can be switched off by any SQL the app runs. The policy lets a row through when the session variable `omnibill.bypass_rls` is `on`, and custom session variables can be set by any role. Real run as the non-superuser `app` role: `select count(*) from users` → 0; `SET omnibill.bypass_rls='on'` → 1. So RLS stops forgotten `WHERE` clauses, but not SQL injection or any code path that issues that `SET` (see F-A8.1 for one). Fixing this properly (separate DB role for bypass, or `SECURITY DEFINER` functions) is a design decision. | `database/migrations/2026_07_24_114843_enable_postgres_rls_on_tenant_tables.php:45-55`; `Modules/Tenant/Infrastructure/Database/PostgresRlsManager.php:41-47`; psql output |
+| F-A4.2 | Medium | `migrate:rollback` then `migrate` fails: the health tables migration has no `down()`, so rollback leaves `health_check_result_history_items` and the next `migrate` stops with `SQLSTATE[42P07] relation "health_check_result_history_items" already exists`. It is the only migration without `down()`. | `database/migrations/2026_07_24_063326_create_health_tables.php:9-36`; real run |
+| F-A4.3 | Medium | Three tables hold tenant data but have no `tenant_id` and no RLS: `invoice_line_items`, `subscription_items` (children of tenant tables) and `webhook_events` (raw Stripe payloads). They are protected only through the parent's scope in Eloquent; a direct query or a join that skips the parent reads every tenant's rows. | `information_schema.columns` and `pg_policies` output; migrations `2026_07_23_233223_*`, `2026_07_23_232514_*`, `2026_07_24_011133_*` |
+| F-A4.4 | Low | The policy's second branch `(tenant_id IS NULL AND bypass = 'on')` is already covered by the first branch `bypass = 'on'`, so it does nothing; the comment says it "handles nullable tenant_id", which it does not change. The `down()` disables RLS but leaves `FORCE` set. | `…enable_postgres_rls_on_tenant_tables.php:44,50-52,73-74` |
+
+## A5. Tests
+
+Real runs:
+
+- Default config (SQLite in memory, `phpunit.xml`): 119 tests, 118 passed, 1 skipped (`RlsIsolationTest`, needs PostgreSQL).
+- CI config (PostgreSQL 15 as non-superuser, Redis): 119 tests, 119 passed, 292 assertions.
+
+| ID | Sev | Finding | Evidence |
+|----|-----|---------|----------|
+| F-A5.1 | High | 11 test files (19 tests) are never run. `phpunit.xml` only lists `tests/Unit` and `tests/Feature`, so `tests/Arch/*` and `tests/Modules/*` are skipped by `vendor/bin/pest` and by CI. Run directly, 6 of the 19 fail: `UserControllerTest` (real bug F-A3.3), `IdentityAccessArchTest` (uses `request()` helper), `SubscriptionArchTest` (uses `now()` helper), `CatalogServiceTest::it caches the active plans` (test is out of date: `Plan` clears the cache on save, `Plan.php:52`), and 2 errors in `BoundaryArchTest` (`toNotUse` does not exist in this Pest version). `pest --group arch` (README:148) only reaches `tests/Feature/Architecture/ArchitectureTest.php`, not these arch tests. | `phpunit.xml:7-14`; `pest tests/Arch tests/Modules` output; `README.md:148` |
+| F-A5.2 | High | The suite does not test the real login flow or the real Stripe webhook config, which is why the blocker F-A3.1 and F-A2.1 pass CI. Tests authenticate with `actingAs()` and set `services.stripe.webhook_secret` by hand. | `grep -rn "login\|createToken" tests` → no hits; `StripeWebhookControllerTest.php:20` |
+| F-A5.3 | Medium | A test calls the real Stripe API: `ObservabilityTest` hits `/api/v1/health`, whose `PingCheck` pings `https://api.stripe.com`. In this environment the proxy logged a refused connection to `api.stripe.com:443` during the run. Tests should not depend on the network. | `tests/Feature/ObservabilityTest.php:41-42`; `app/Providers/AppServiceProvider.php:113` |
+| F-A5.4 | Medium | `RlsIsolationTest`, the only database-level isolation test, is skipped under the default config, so a local `pest` run never checks RLS. Only CI (PostgreSQL) runs it. | `tests/Feature/Architecture/RlsIsolationTest.php:15`; SQLite run |
+| F-A5.5 | Low | Leftover debug and noise: `$response->dump()` in `UserControllerTest.php:38`; PHP warning "The use statement with non-compound name 'RuntimeException' has no effect" from `tests/Feature/AuditLogTest.php:7` on every run; `tests/Feature/ExampleTest.php` and `tests/Unit/ExampleTest.php` are framework stubs. | test output; files named |
