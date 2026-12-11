@@ -7,6 +7,7 @@ namespace Modules\Subscription\Http\Controllers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Gate;
 use Modules\Subscription\Application\Services\CatalogService;
 use Modules\Subscription\Domain\Models\Plan;
 use Modules\Subscription\Http\Resources\PlanResource;
@@ -22,6 +23,8 @@ class AdminCatalogController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        Gate::authorize('manageCatalog');
+
         $validated = $request->validate([
             'name' => 'required|string',
             'description' => 'nullable|string',
