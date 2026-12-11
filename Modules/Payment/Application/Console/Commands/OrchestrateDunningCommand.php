@@ -6,8 +6,7 @@ namespace Modules\Payment\Application\Console\Commands;
 
 use Illuminate\Console\Command;
 use Modules\Payment\Infrastructure\Jobs\ProcessTenantDunningJob;
-use Modules\Shared\Domain\Scopes\TenantScope;
-use Modules\Tenant\Domain\Models\Tenant;
+use Modules\Tenant\Application\Services\TenantDirectory;
 
 class OrchestrateDunningCommand extends Command
 {
@@ -15,18 +14,13 @@ class OrchestrateDunningCommand extends Command
 
     protected $description = 'Dispatches dunning jobs for all active tenants';
 
-    public function handle(): int
+    public function handle(TenantDirectory $tenants): int
     {
         $this->info('Orchestrating dunning jobs...');
 
-        // We bypass the TenantScope because this is a global command.
-        Tenant::withoutGlobalScope(TenantScope::class)
-            ->where('status', 'Active')
-            ->chunk(100, function ($tenants) {
-                foreach ($tenants as $tenant) {
-                    ProcessTenantDunningJob::dispatch((string) $tenant->id);
-                }
-            });
+        foreach ($tenants->activeTenantIds() as $tenantId) {
+            ProcessTenantDunningJob::dispatch($tenantId);
+        }
 
         $this->info('Dunning orchestration complete.');
 

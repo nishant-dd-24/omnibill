@@ -8,13 +8,17 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
 use Modules\Shared\Domain\Context\CurrentTenant;
+use Modules\Shared\Domain\Contracts\GetTenantSettings;
 use Modules\Tenant\Application\Services\UpdateTenantSettingsService;
-use Modules\Tenant\Domain\Models\Tenant;
-use Modules\Tenant\Domain\Models\TenantSettings;
 use Modules\Webhook\Http\Requests\UpdateWebhookConfigRequest;
 
 class TenantWebhookConfigController extends Controller
 {
+    public function __construct(
+        private readonly CurrentTenant $currentTenant,
+        private readonly GetTenantSettings $getTenantSettings,
+    ) {}
+
     public function show(): JsonResponse
     {
         return response()->json(['data' => $this->config()]);
@@ -22,12 +26,8 @@ class TenantWebhookConfigController extends Controller
 
     public function update(
         UpdateWebhookConfigRequest $request,
-        CurrentTenant $currentTenant,
         UpdateTenantSettingsService $updateService
     ): JsonResponse {
-        /** @var Tenant $tenant */
-        $tenant = Tenant::findOrFail($currentTenant->id());
-
         $changes = ['webhook_url' => $request->validated('webhook_url')];
 
         // Each webhook is signed with this secret so the company can check
@@ -36,7 +36,7 @@ class TenantWebhookConfigController extends Controller
             $changes['webhook_secret'] = 'whsec_'.Str::random(40);
         }
 
-        $updateService->execute($tenant, $changes);
+        $updateService->execute($this->tenantId(), $changes);
 
         return response()->json(['data' => $this->config()]);
     }
@@ -46,13 +46,20 @@ class TenantWebhookConfigController extends Controller
      */
     private function config(): array
     {
-        /** @var TenantSettings|null $settings */
-        $settings = TenantSettings::first();
-        $values = is_array($settings?->settings) ? $settings->settings : [];
+        $values = $this->getTenantSettings->execute($this->tenantId());
 
         return [
             'webhook_url' => $values['webhook_url'] ?? null,
             'signing_secret' => $values['webhook_secret'] ?? null,
         ];
+    }
+
+    /**
+     * Webhook settings belong to a company, so a request without one finds
+     * nothing.
+     */
+    private function tenantId(): string
+    {
+        return $this->currentTenant->id() ?? abort(404);
     }
 }
