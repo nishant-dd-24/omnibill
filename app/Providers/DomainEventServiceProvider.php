@@ -7,15 +7,21 @@ namespace App\Providers;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Modules\Invoice\Application\Listeners\ApplySuccessfulPaymentToInvoice;
+use Modules\Invoice\Application\Listeners\BillSubscriptionPeriod;
 use Modules\Invoice\Application\Listeners\GeneratePdfForFinalizedInvoice;
 use Modules\Invoice\Application\Listeners\MarkInvoicePaymentFailed;
+use Modules\Invoice\Application\Listeners\UpdateSubscriptionFromInvoice;
 use Modules\Invoice\Domain\Events\InvoiceFinalized;
 use Modules\Invoice\Domain\Events\InvoicePaid;
 use Modules\Invoice\Domain\Events\InvoicePaymentFailed;
+use Modules\Invoice\Domain\Events\InvoiceUncollectible;
 use Modules\Notification\Application\Listeners\SendInvoicePaidEmail;
 use Modules\Notification\Application\Listeners\SendPaymentFailedEmail;
+use Modules\Payment\Application\Listeners\RequestPaymentForFinalizedInvoice;
 use Modules\Payment\Domain\Events\PaymentFailed;
 use Modules\Payment\Domain\Events\PaymentSucceeded;
+use Modules\Subscription\Domain\Events\SubscriptionActivated;
+use Modules\Subscription\Domain\Events\SubscriptionRenewed;
 
 /**
  * Connects the modules' domain events to the listeners that act on them.
@@ -28,11 +34,17 @@ class DomainEventServiceProvider extends ServiceProvider
      * @var array<class-string, list<class-string>>
      */
     private const LISTENERS = [
+        // Payment results
         PaymentSucceeded::class => [ApplySuccessfulPaymentToInvoice::class],
         PaymentFailed::class => [MarkInvoicePaymentFailed::class],
-        InvoiceFinalized::class => [GeneratePdfForFinalizedInvoice::class],
-        InvoicePaid::class => [SendInvoicePaidEmail::class],
-        InvoicePaymentFailed::class => [SendPaymentFailedEmail::class],
+        InvoicePaid::class => [SendInvoicePaidEmail::class, UpdateSubscriptionFromInvoice::class],
+        InvoicePaymentFailed::class => [SendPaymentFailedEmail::class, UpdateSubscriptionFromInvoice::class],
+        InvoiceUncollectible::class => [UpdateSubscriptionFromInvoice::class],
+
+        // Renewal cycle: bill each period, then request payment
+        SubscriptionActivated::class => [BillSubscriptionPeriod::class],
+        SubscriptionRenewed::class => [BillSubscriptionPeriod::class],
+        InvoiceFinalized::class => [GeneratePdfForFinalizedInvoice::class, RequestPaymentForFinalizedInvoice::class],
     ];
 
     public function boot(): void

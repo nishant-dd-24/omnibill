@@ -10,13 +10,16 @@ use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Modules\Customer\Domain\Models\Customer;
 use Modules\IdentityAccess\Domain\Models\User;
+use Modules\Subscription\Application\Adapters\BillingGatewayInterface;
 use Modules\Subscription\Domain\Models\Plan;
 use Modules\Subscription\Domain\Models\Price;
 use Modules\Tenant\Domain\Models\Tenant;
 use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
 use RuntimeException;
+use Tests\Support\FakeBillingGateway;
 
 /**
  * @property Tenant $tenant
@@ -41,6 +44,10 @@ abstract class TestCase extends BaseTestCase
 
         // Tests must not reach real services; fake each call a test needs.
         Http::preventStrayRequests();
+
+        // Stripe and S3 are faked for every test, so nothing is charged or uploaded.
+        $this->app->instance(BillingGatewayInterface::class, new FakeBillingGateway);
+        Storage::fake('s3');
 
         $this->applyTenantRulesInRequestsAndJobs();
     }
