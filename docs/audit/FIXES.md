@@ -36,7 +36,8 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A2.2 invoice PDFs never saved (his choice: add S3 support) | Fixed; checked live against an S3 test server | fix(invoice): save invoice PDFs to S3 and fail the job when a save fails |
 | F-A7.2 Stripe library two majors behind (his choice: upgrade to 23) | Upgraded; real Stripe test-mode check still his to run | chore(deps): upgrade the Stripe library to 23 |
 | F-A10.4 modules reaching into each other's models (his choice: keep the strict rule) | Fixed; the Subscription arch test passes unedited | test(arch): check that modules only use each other's services and events, then three refactor commits |
-| F-A10.5 Docker setup, and F-A2.7 unpinned images (his choice: fix the Docker setup) | Fixed; database, storage and config checked here; the image build is still his to run | fix(docker): install packages, pin images, and replace MinIO and MailHog |
+| F-A2.3, F-A2.4, F-A10.5 Docker setup, and F-A2.7 unpinned images (his choice: fix the Docker setup) | Fixed; database, storage and config checked here; the image build is still his to run | fix(docker): install packages, pin images, and replace MinIO and MailHog |
+| F-A2.5 Redis client default (his choice: switch to predis) | Fixed | chore(env): use the predis Redis client in .env.example |
 
 ## Still failing on purpose
 
@@ -44,7 +45,14 @@ Nothing. Every test passes on SQLite and on PostgreSQL 15.
 
 ## Waiting on a decision
 
-- Redis client default (F-A2.5)
+Nothing.
+
+## Not fixed yet
+
+These findings in FINDINGS.md have no fix on this branch.
+
+- Medium: F-A0.1 (CI runs only on `main`), F-A4.3 / F-A8.5 (three child tables have no `tenant_id` and no RLS), F-A5.2 (no test of the real login flow or the real webhook config; the later fixes for F-A3.1 and F-A2.1 added some of this), F-A5.4 (the RLS isolation test is skipped on SQLite), F-A9.7 (API tokens never expire), F-A10.3 (README says "Production Ready").
+- Low: F-A1.3, F-A1.4, F-A2.6, F-A2.7 (`APP_NAME=Laravel`), F-A3.5, F-A4.4, F-A6.1, F-A6.2, F-A8.6, F-A8.7, F-A9.8, F-A9.9, F-A9.10, F-A9.11, F-A10.6, F-A10.7, F-A10.8.
 
 ## How the two database logins work
 
@@ -120,7 +128,7 @@ The rule in GEMINI.md, that modules talk only through application services and d
 - **Database logins:** neither login the app uses is a superuser now. `docker/postgres/initdb` creates `omnibill_system` (owns the tables, `BYPASSRLS`, not a superuser) and `omnibill_app` (tenant rules always apply). The image's own `omnibill` superuser is only used to run that script. Before this change the app's own login was already `omnibill_app`; the system login was the superuser.
 - **Worker addresses:** the app and the worker share one list of service addresses (database, Redis, mail, S3) in `docker-compose.yml`, so the worker no longer depends on `.env` having the Docker host names.
 - **Storage and mail:** MinIO's image is gone from Docker Hub, so S3 storage is SeaweedFS (`chrislusf/seaweedfs`), with the `omnibill` / `secretpassword` keys from `.env.example` in `docker/seaweedfs/s3.json`. MailHog has had no update since 2020, so mail goes to Mailpit, a maintained replacement on the same ports (web page at http://localhost:8025).
-- **Pinned versions:** `php:8.4-fpm-alpine3.24`, `composer:2.11.3`, `postgres:15.20-alpine`, `redis:7.4-alpine`, `axllent/mailpit:v1.35.0`, `chrislusf/seaweedfs:4.57`, `amazon/aws-cli:2.43.7`, and the phpredis extension `6.2.0`.
+- **Pinned versions:** `php:8.4-fpm-alpine3.24`, `composer:2.11.3`, `postgres:15.20-alpine`, `redis:7.4-alpine`, `axllent/mailpit:v1.35.0`, `chrislusf/seaweedfs:4.57`, `amazon/aws-cli:2.43.7`, and the phpredis extension `6.2.0` (installed so either Redis client works; `.env.example` uses predis).
 - **Start order:** the app and worker wait until PostgreSQL and Redis answer, the packages are installed and the bucket exists. No service has a restart policy, so nothing starts when the computer boots.
 - **Checked here on Dec 11:** `docker compose config`; the database script on `postgres:15.20-alpine`, then migrate and seed as `omnibill_system`, the app login seeing no rows without a company, and the full suite (209 tests) passing with the system login not a superuser; SeaweedFS starting, the bucket created and created again without error, wrong keys refused, and a PDF saved through the app's `s3` disk and still there after a restart; `artisan package:discover` running with no `.env`, as the image build does.
 - **Not checked here:** building the app image. This container cannot reach Alpine's package server or PECL, so `apk add` and `pecl install` fail here.
