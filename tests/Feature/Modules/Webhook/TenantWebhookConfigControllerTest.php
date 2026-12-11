@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\User;
 use Modules\Shared\Domain\Context\CurrentTenant;
 use Modules\Tenant\Domain\Models\Tenant;
@@ -12,6 +13,7 @@ function setupWebhookConfigTest(): array
 {
     $tenant = Tenant::create(['name' => 'Test Tenant', 'status' => 'active']);
     $user = User::factory()->create(['tenant_id' => $tenant->id]);
+    $user->roles()->create(['role' => Role::TENANT_ADMIN->value]);
 
     $currentTenant = new CurrentTenant($tenant->id);
     app()->instance(CurrentTenant::class, $currentTenant);
@@ -58,4 +60,17 @@ it('validates webhook url format', function () {
 
     $response->assertStatus(422)
         ->assertJsonStructure(['error' => ['details' => ['webhook_url']]]);
+});
+
+it('lets a tenant member read but not change the webhook config', function () {
+    [$tenantId] = setupWebhookConfigTest();
+    $member = User::factory()->create(['tenant_id' => $tenantId]);
+    $member->roles()->create(['role' => Role::TENANT_USER->value]);
+
+    test()->actingAs($member)->getJson('/api/v1/webhook-config')->assertStatus(200);
+    test()->actingAs($member)->putJson('/api/v1/webhook-config', [
+        'webhook_url' => 'https://attacker.example.com/hook',
+    ])->assertStatus(403);
+
+    expect(TenantSettings::first()?->settings['webhook_url'] ?? null)->toBeNull();
 });
