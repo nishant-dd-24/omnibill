@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Log;
 use Modules\Shared\Domain\Constants\QueueName;
 use Modules\Shared\Domain\Models\OutboxEvent;
 use Modules\Shared\Infrastructure\Jobs\ProcessOutboxEventJob;
+use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Webhook\Infrastructure\Jobs\DeliverOutboundWebhookJob;
 
 class DispatchOutboxEventsCommand extends Command
 {
@@ -18,35 +20,30 @@ class DispatchOutboxEventsCommand extends Command
 
     protected $description = 'Polls the outbox_events table and dispatches events to the appropriate queues';
 
-    public function handle(): int
+    public function handle(PostgresRlsManager $rlsManager): int
     {
         $limit = (int) $this->option('limit');
 
-        $this->info("Polling outbox events with limit {$limit}...");
-
-        DB::transaction(function () use ($limit) {
-            $events = OutboxEvent::whereNull('processed_at')
+        // The outbox holds every tenant's rows, and the tenant rules hide
+        // them all from the app's login, so read it on the system connection.
+        $dispatched = $rlsManager->executeBypassed(fn () => DB::transaction(function () use ($limit) {
+            $events = OutboxEvent::withoutGlobalScopes()
+                ->whereNull('processed_at')
                 ->orderBy('created_at', 'asc')
                 ->limit($limit)
-                ->lockForUpdate()
+                // Two dispatchers never take the same row.
+                ->lock('for update skip locked')
                 ->get();
 
-            if ($events->isEmpty()) {
-                $this->info('No pending outbox events found.');
-
-                return self::SUCCESS;
-            }
-
-            $this->info("Found {$events->count()} pending outbox event(s). Dispatching...");
+            $count = 0;
 
             /** @var OutboxEvent $event */
             foreach ($events as $event) {
                 try {
                     $this->dispatchEvent($event);
 
-                    $event->update([
-                        'processed_at' => now(),
-                    ]);
+                    $event->update(['processed_at' => now()]);
+                    $count++;
                 } catch (Exception $e) {
                     Log::error("Failed to dispatch outbox event {$event->id}: ".$e->getMessage(), [
                         'event_id' => $event->id,
@@ -55,8 +52,10 @@ class DispatchOutboxEventsCommand extends Command
                 }
             }
 
-            $this->info('Outbox events dispatched successfully.');
-        });
+            return $count;
+        }));
+
+        $this->info("Dispatched {$dispatched} outbox event(s).");
 
         return self::SUCCESS;
     }
@@ -67,6 +66,15 @@ class DispatchOutboxEventsCommand extends Command
 
         /** @var array<string, mixed> $payload */
         $payload = $event->payload;
+
+        if ($queue === QueueName::WEBHOOKS_OUTBOUND) {
+            // The outbox row's id doubles as the delivery's id, so a row sent
+            // twice is recorded as one delivery.
+            DeliverOutboundWebhookJob::dispatch((string) $event->tenant_id, $event->event_name, $payload, (string) $event->id)
+                ->onQueue($queue);
+
+            return;
+        }
 
         ProcessOutboxEventJob::dispatch(
             $event->tenant_id ?? '',

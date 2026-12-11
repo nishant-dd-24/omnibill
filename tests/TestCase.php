@@ -18,8 +18,10 @@ use Modules\Subscription\Domain\Models\Plan;
 use Modules\Subscription\Domain\Models\Price;
 use Modules\Tenant\Domain\Models\Tenant;
 use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Webhook\Infrastructure\Http\HostResolver;
 use RuntimeException;
 use Tests\Support\FakeBillingGateway;
+use Tests\Support\FakeHostResolver;
 
 /**
  * @property Tenant $tenant
@@ -48,6 +50,7 @@ abstract class TestCase extends BaseTestCase
         // Stripe and S3 are faked for every test, so nothing is charged or uploaded.
         $this->app->instance(BillingGatewayInterface::class, new FakeBillingGateway);
         Storage::fake('s3');
+        $this->app->instance(HostResolver::class, new FakeHostResolver);
 
         $this->applyTenantRulesInRequestsAndJobs();
     }

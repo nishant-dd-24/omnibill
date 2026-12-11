@@ -21,7 +21,10 @@ use Modules\Payment\Application\Listeners\RequestPaymentForFinalizedInvoice;
 use Modules\Payment\Domain\Events\PaymentFailed;
 use Modules\Payment\Domain\Events\PaymentSucceeded;
 use Modules\Subscription\Domain\Events\SubscriptionActivated;
+use Modules\Subscription\Domain\Events\SubscriptionCancelled;
+use Modules\Subscription\Domain\Events\SubscriptionPastDue;
 use Modules\Subscription\Domain\Events\SubscriptionRenewed;
+use Modules\Webhook\Application\Listeners\RecordOutboundWebhook;
 
 /**
  * Connects the modules' domain events to the listeners that act on them.
@@ -37,14 +40,18 @@ class DomainEventServiceProvider extends ServiceProvider
         // Payment results
         PaymentSucceeded::class => [ApplySuccessfulPaymentToInvoice::class],
         PaymentFailed::class => [MarkInvoicePaymentFailed::class],
-        InvoicePaid::class => [SendInvoicePaidEmail::class, UpdateSubscriptionFromInvoice::class],
-        InvoicePaymentFailed::class => [SendPaymentFailedEmail::class, UpdateSubscriptionFromInvoice::class],
+        InvoicePaid::class => [SendInvoicePaidEmail::class, UpdateSubscriptionFromInvoice::class, RecordOutboundWebhook::class],
+        InvoicePaymentFailed::class => [SendPaymentFailedEmail::class, UpdateSubscriptionFromInvoice::class, RecordOutboundWebhook::class],
         InvoiceUncollectible::class => [UpdateSubscriptionFromInvoice::class],
 
         // Renewal cycle: bill each period, then request payment
-        SubscriptionActivated::class => [BillSubscriptionPeriod::class],
+        SubscriptionActivated::class => [BillSubscriptionPeriod::class, RecordOutboundWebhook::class],
         SubscriptionRenewed::class => [BillSubscriptionPeriod::class],
-        InvoiceFinalized::class => [GeneratePdfForFinalizedInvoice::class, RequestPaymentForFinalizedInvoice::class],
+        InvoiceFinalized::class => [GeneratePdfForFinalizedInvoice::class, RequestPaymentForFinalizedInvoice::class, RecordOutboundWebhook::class],
+
+        // Outbound webhooks to the company's own endpoint, sent through the outbox
+        SubscriptionPastDue::class => [RecordOutboundWebhook::class],
+        SubscriptionCancelled::class => [RecordOutboundWebhook::class],
     ];
 
     public function boot(): void
