@@ -36,6 +36,8 @@ class CustomerPolicy
 
     private function isTenantMember(Authenticatable $user, Customer $customer): bool
     {
-        return isset($user->tenant_id) && (string) $user->tenant_id === (string) $customer->tenant_id;
+        $userTenantId = $user->tenant_id ?? null;
+
+        return is_string($userTenantId) && $userTenantId === $customer->tenant_id;
     }
 }

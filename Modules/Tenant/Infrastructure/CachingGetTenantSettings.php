@@ -18,11 +18,14 @@ class CachingGetTenantSettings implements GetTenantSettings
         $cacheKey = "tenant_settings:{$tenantId}";
         $ttl = 3600; // 1 hour
 
-        return Cache::remember($cacheKey, $ttl, function () use ($tenantId) {
-            $settings = TenantSettings::where('tenant_id', $tenantId)->first();
+        $settings = Cache::remember($cacheKey, $ttl, function () use ($tenantId) {
+            $row = TenantSettings::where('tenant_id', $tenantId)->first();
 
             // The settings themselves, not the row they are stored in.
-            return $settings && is_array($settings->settings) ? $settings->settings : [];
+            return $row && is_array($row->settings) ? $row->settings : [];
         });
+
+        /** @var array<string, mixed> $settings */
+        return $settings;
     }
 }

@@ -16,10 +16,12 @@ class BindTenantContext
         $previousTenant = $hasBoundTenant ? app(CurrentTenant::class) : null;
         $rlsManager = app(PostgresRlsManager::class);
 
-        if (is_object($job) && property_exists($job, 'tenantId')) {
-            app()->instance(CurrentTenant::class, new CurrentTenant($job->tenantId));
-            Context::add('tenant_id', $job->tenantId);
-            $rlsManager->setTenantContext($job->tenantId);
+        $tenantId = is_object($job) && property_exists($job, 'tenantId') ? $job->tenantId : null;
+
+        if (is_string($tenantId)) {
+            app()->instance(CurrentTenant::class, new CurrentTenant($tenantId));
+            Context::add('tenant_id', $tenantId);
+            $rlsManager->setTenantContext($tenantId);
         }
 
         try {
