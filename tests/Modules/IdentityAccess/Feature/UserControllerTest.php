@@ -5,7 +5,7 @@ namespace Tests\Modules\IdentityAccess\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\User;
-use Ramsey\Uuid\Uuid;
+use Modules\Tenant\Domain\Models\Tenant;
 use Tests\TestCase;
 
 class UserControllerTest extends TestCase
@@ -22,7 +22,8 @@ class UserControllerTest extends TestCase
     public function test_tenant_admin_can_create_user(): void
     {
         $admin = User::factory()->create([
-            'tenant_id' => Uuid::uuid7()->toString(),
+            // Requests name a company that exists, so the tenant check lets them in.
+            'tenant_id' => Tenant::create(['name' => 'Acme', 'status' => 'Active'])->id,
         ]);
         $admin->roles()->create(['role' => Role::TENANT_ADMIN->value]);
 
@@ -43,7 +44,8 @@ class UserControllerTest extends TestCase
     public function test_tenant_admin_cannot_create_a_super_admin(): void
     {
         $admin = User::factory()->create([
-            'tenant_id' => Uuid::uuid7()->toString(),
+            // Requests name a company that exists, so the tenant check lets them in.
+            'tenant_id' => Tenant::create(['name' => 'Acme', 'status' => 'Active'])->id,
         ]);
         $admin->roles()->create(['role' => Role::TENANT_ADMIN->value]);
 

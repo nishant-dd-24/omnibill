@@ -20,8 +20,8 @@ beforeEach(function () {
     $this->tenantAId = (string) Str::uuid();
     $this->tenantBId = (string) Str::uuid();
     DB::table('tenants')->insert([
-        ['id' => $this->tenantAId, 'name' => 'Tenant A', 'created_at' => now(), 'updated_at' => now()],
-        ['id' => $this->tenantBId, 'name' => 'Tenant B', 'created_at' => now(), 'updated_at' => now()],
+        ['id' => $this->tenantAId, 'name' => 'Tenant A', 'slug' => 'tenant-a', 'created_at' => now(), 'updated_at' => now()],
+        ['id' => $this->tenantBId, 'name' => 'Tenant B', 'slug' => 'tenant-b', 'created_at' => now(), 'updated_at' => now()],
     ]);
     User::factory()->create(['tenant_id' => $this->tenantAId, 'email' => 'a@example.com']);
     User::factory()->create(['tenant_id' => $this->tenantBId, 'email' => 'b@example.com']);

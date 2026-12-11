@@ -32,6 +32,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | Horizon and `composer dev` only worked the default queue | Fixed | fix(queue): have Horizon and the dev queue listener work every queue |
 | F-A10.1 part 3, outbound webhooks | Fixed | feat(webhooks): deliver signed billing webhooks to companies through the outbox |
 | F-A9.5 webhook URL could point at internal addresses (SSRF) | Fixed | same commit |
+| F-A3.4 / F-A8.4 subdomains and unchecked tenant ids (his choice: short names) | Fixed | feat(tenancy): find companies by short name and turn away closed ones |
 
 ## Still failing on purpose
 
@@ -39,7 +40,6 @@ Each fix is its own commit with a test that failed before and passes after, unle
 
 ## Waiting on a decision
 
-- Subdomain tenants: slug lookup or drop it; tenant status checks (F-A3.4, F-A8.4)
 - Module boundary rule (F-A10.4)
 - Invoice PDFs: add the S3 adapter or default to the local disk (F-A2.2)
 - Stripe SDK major bump, Docker setup, Redis client default (F-A7.2, F-A10.5, F-A2.5)
@@ -78,3 +78,11 @@ Each fix is its own commit with a test that failed before and passes after, unle
 - The job checks the URL's address again before each send, pins the connection to that address, doesn't follow redirects and times out after 10 seconds. A private or internal address is refused and recorded on the delivery. Settings: `config/webhooks.php` (`WEBHOOKS_ALLOW_PRIVATE_URLS` for local development only, `WEBHOOKS_TIMEOUT`).
 - Each request carries `X-OmniBill-Signature` (HMAC-SHA256 of the raw body with the secret), `X-OmniBill-Event-Id` and `X-OmniBill-Event-Type`. Failed sends retry 3 times (10 s, 60 s, 300 s).
 - Not changed: the signing secret is stored as plain text in tenant settings (the SAD suggests encrypting it), and the outbox row is written just after the change commits, so a crash in between can lose one webhook.
+
+## How companies are found now
+
+- Every company has a unique short name (`tenants.slug`): lower-case letters, digits and hyphens, 3 to 63 characters, not starting or ending with a hyphen. Names the app uses for itself (`api`, `www`, `admin`, `app` and a few more, in `TenantSlug::RESERVED`) are refused. Without a chosen one, it is made from the company's name (`Acme Widgets Ltd.` becomes `acme-widgets-ltd`, then `acme-widgets-ltd-2`). The migration gives existing companies one the same way.
+- A request is matched to its company by subdomain first (`acme.omnibill.app`, case does not matter), then by the `X-Tenant-ID` header. With `TENANCY_BASE_DOMAIN` set (`config/tenancy.php`), only hosts directly under that domain count as company subdomains.
+- An unknown or deleted company gets 404 `tenant_not_found`, a header that is not a UUID gets 400 `invalid_tenant`, and a `Suspended` or `Cancelled` company gets 403 `tenant_inactive`. `Pending`, `Active` and `PastDue` companies are let in, so a past-due company can still pay.
+- The tenant create and update requests accept `slug`, and the tenant resource returns it, but the tenant endpoints are still not routed (F-A10.2).
+- The lookup is one indexed query per request and is not cached.
