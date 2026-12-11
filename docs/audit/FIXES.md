@@ -25,6 +25,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A9.3 role checks (his choice: members manage billing) | Fixed: only tenant admins set the webhook URL and read the audit log; members keep invoices, credit notes and subscriptions | fix(security): only tenant admins change the webhook URL or read the audit log |
 | F-A9.3 super admins inside a tenant (his choice: platform tasks only) | Kept as is and locked in by a test | test: lock in that super admins stay out of company data |
 | BindTenantContextTest broken by the UUID check | Fixed | test: give BindTenantContextTest a UUID tenant id |
+| F-A10.1 part 1, payment results (his choice: connect all of billing, in order) | Fixed | feat(billing): settle invoices and send receipts from Stripe payment results |
 
 ## Still failing on purpose
 
@@ -32,7 +33,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 
 ## Waiting on a decision
 
-- Wiring the billing workflow: listeners, outbox, commands, schedule (F-A10.1)
+- Wiring the billing workflow: chosen (all of it, in order). Part 1 done; renewal cycle and outbound webhooks next (F-A10.1)
 - Subdomain tenants: slug lookup or drop it; tenant status checks (F-A3.4, F-A8.4)
 - Module boundary rule (F-A10.4)
 - Invoice PDFs: add the S3 adapter or default to the local disk (F-A2.2)
@@ -44,4 +45,12 @@ Each fix is its own commit with a test that failed before and passes after, unle
 - `DB_SYSTEM_USERNAME` is the system login, used by the `pgsql_system` connection. It owns the tables, runs migrations (`php artisan migrate --database=pgsql_system`) and runs `PostgresRlsManager::executeBypassed()` callbacks. It has `BYPASSRLS` and should not be a superuser in production.
 - Tests on PostgreSQL log in as the system login and run each request and queued job as the app's role (`DB_TEST_APP_ROLE`), so the tenant rules apply to them.
 - Checked: full suite on PostgreSQL in the CI setup (fresh `postgres:15-alpine`, root made the system login), migrate and seed on a fresh Docker-style database, live login and 9 tenant endpoints as the app login, and signed Stripe webhooks through a real Redis queue worker (a known payment is processed; an unknown one is retried and stays unprocessed).
-- `invoice.payment_failed` still does nothing; that is part of wiring the billing workflow (F-A10.1).
+
+## How payment results flow now
+
+- A Stripe `payment_intent.succeeded`, `payment_intent.payment_failed` or `invoice.payment_failed` webhook is recorded, then `ProcessInboundWebhookJob` finds the payment on the system login and, inside the payment's tenant, hands it to `PaymentProcessor`. A repeat of a result the payment already has is ignored.
+- `PaymentSucceeded` adds the amount to its invoice; when nothing is left due the invoice becomes `paid` and `InvoicePaid` queues the receipt e-mail. A part payment leaves the invoice open with the rest due.
+- `PaymentFailed` moves an open invoice to `payment_failed`, and `InvoicePaymentFailed` queues the payment-failed e-mail.
+- `InvoiceFinalized` queues the invoice PDF. Outside tests that still needs the S3 adapter (F-A2.2).
+- Listeners are registered in `app/Providers/DomainEventServiceProvider.php`. In development, mail goes to MailHog; tests use the array mailer.
+- Not changed: a payment that failed can't later succeed (`PaymentStateMachine` treats `failed` as final), although Stripe can retry the same payment intent. Worth a decision with dunning.
