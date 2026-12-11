@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Modules\Subscription\Domain\Services;
 
+use Illuminate\Support\Carbon;
 use Modules\Shared\Domain\Exceptions\DomainException;
 use Modules\Subscription\Domain\Models\Subscription;
 
@@ -42,7 +43,8 @@ class SubscriptionStateMachine
         }
 
         $subscription->status = self::STATUS_CANCELED;
-        $subscription->canceled_at = now();
-        $subscription->ended_at = now();
+        $now = Carbon::now();
+        $subscription->canceled_at = $now;
+        $subscription->ended_at = $now;
     }
 }
