@@ -36,6 +36,7 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A2.2 invoice PDFs never saved (his choice: add S3 support) | Fixed; checked live against an S3 test server | fix(invoice): save invoice PDFs to S3 and fail the job when a save fails |
 | F-A7.2 Stripe library two majors behind (his choice: upgrade to 23) | Upgraded; real Stripe test-mode check still his to run | chore(deps): upgrade the Stripe library to 23 |
 | F-A10.4 modules reaching into each other's models (his choice: keep the strict rule) | Fixed; the Subscription arch test passes unedited | test(arch): check that modules only use each other's services and events, then three refactor commits |
+| F-A10.5 Docker setup, and F-A2.7 unpinned images (his choice: fix the Docker setup) | Fixed; database, storage and config checked here; the image build is still his to run | fix(docker): install packages, pin images, and replace MinIO and MailHog |
 
 ## Still failing on purpose
 
@@ -43,8 +44,7 @@ Nothing. Every test passes on SQLite and on PostgreSQL 15.
 
 ## Waiting on a decision
 
-- Docker setup, Redis client default (F-A10.5, F-A2.5)
-- For Docker: the `minio/minio` image in `docker-compose.yml` is no longer on Docker Hub (its repository page returns 404 as of Dec 11, 2026), and nothing creates the `local-bucket` bucket.
+- Redis client default (F-A2.5)
 
 ## How the two database logins work
 
@@ -59,7 +59,7 @@ Nothing. Every test passes on SQLite and on PostgreSQL 15.
 - `PaymentSucceeded` adds the amount to its invoice; when nothing is left due the invoice becomes `paid` and `InvoicePaid` queues the receipt e-mail. A part payment leaves the invoice open with the rest due.
 - `PaymentFailed` moves an open invoice to `payment_failed`, and `InvoicePaymentFailed` queues the payment-failed e-mail.
 - `InvoiceFinalized` queues the invoice PDF. Outside tests that still needs the S3 adapter (F-A2.2).
-- Listeners are registered in `app/Providers/DomainEventServiceProvider.php`. In development, mail goes to MailHog; tests use the array mailer.
+- Listeners are registered in `app/Providers/DomainEventServiceProvider.php`. In development, mail goes to Mailpit; tests use the array mailer.
 - Not changed: a payment that failed can't later succeed (`PaymentStateMachine` treats `failed` as final), although Stripe can retry the same payment intent. Worth a decision with dunning.
 
 ## How the renewal cycle works now
@@ -102,9 +102,9 @@ The rule in GEMINI.md, that modules talk only through application services and d
 
 ## How invoice PDFs are saved now
 
-- `league/flysystem-aws-s3-v3` is installed, so the `s3` disk works with MinIO or any S3-compatible store, set by the `AWS_*` values in `.env`.
+- `league/flysystem-aws-s3-v3` is installed, so the `s3` disk works with any S3-compatible store (SeaweedFS in Docker), set by the `AWS_*` values in `.env`.
 - `GenerateInvoicePdfJob` fails when the write does not succeed (the `s3` disk returns false instead of throwing), so the invoice never points at a missing file. The job tries 3 times, waiting 30 seconds and then 5 minutes.
-- The bucket has to exist; the app does not create it.
+- The bucket has to exist; the app does not create it. In Docker the one-off `s3-bucket` service creates it.
 - Checked live on Dec 11 against moto, an S3 test server: a rendered 2.4 KB PDF was saved and read back, and a missing bucket failed the job with no link saved.
 
 ## Stripe library 23
@@ -113,3 +113,21 @@ The rule in GEMINI.md, that modules talk only through application services and d
 - OmniBill makes three Stripe calls: create a customer, create a payment intent, and verify a webhook signature. Stripe's changelog for 22 and 23 removes nothing these use. `tests/Feature/Payment/StripeAdapterTest.php` checks the requests and the API version through a recording HTTP client, and a signed webhook, with no network.
 - **Still to do, by Nishant:** run one payment through Stripe test mode with test keys (`STRIPE_KEY`, `STRIPE_SECRET`, `STRIPE_WEBHOOK_SECRET`), and set the webhook endpoint's API version in the Stripe dashboard to `2026-11-18.endive`, so the events it sends match. Not done here: no keys, and nothing in this work contacts Stripe.
 - Found while checking: the inbound webhook job also listens for `invoice.payment_failed` and reads `payment_intent` from the invoice. Stripe's Invoice object has no such field in the API versions of library 21 or 23 (it lists `payments` instead), so those events are marked processed and change nothing. OmniBill creates payment intents, not Stripe invoices, so `payment_intent.payment_failed` already covers failed payments. Left as is.
+
+## Docker setup
+
+- **Packages:** the image runs `composer install`, and the one-off `deps` service installs the packages into your checkout (which the app and worker mount) before either starts, so the two never install at the same time. A `.dockerignore` keeps `vendor`, `node_modules`, `.git` and `.env` out of the image.
+- **Database logins:** neither login the app uses is a superuser now. `docker/postgres/initdb` creates `omnibill_system` (owns the tables, `BYPASSRLS`, not a superuser) and `omnibill_app` (tenant rules always apply). The image's own `omnibill` superuser is only used to run that script. Before this change the app's own login was already `omnibill_app`; the system login was the superuser.
+- **Worker addresses:** the app and the worker share one list of service addresses (database, Redis, mail, S3) in `docker-compose.yml`, so the worker no longer depends on `.env` having the Docker host names.
+- **Storage and mail:** MinIO's image is gone from Docker Hub, so S3 storage is SeaweedFS (`chrislusf/seaweedfs`), with the `omnibill` / `secretpassword` keys from `.env.example` in `docker/seaweedfs/s3.json`. MailHog has had no update since 2020, so mail goes to Mailpit, a maintained replacement on the same ports (web page at http://localhost:8025).
+- **Pinned versions:** `php:8.4-fpm-alpine3.24`, `composer:2.11.3`, `postgres:15.20-alpine`, `redis:7.4-alpine`, `axllent/mailpit:v1.35.0`, `chrislusf/seaweedfs:4.57`, `amazon/aws-cli:2.43.7`, and the phpredis extension `6.2.0`.
+- **Start order:** the app and worker wait until PostgreSQL and Redis answer, the packages are installed and the bucket exists. No service has a restart policy, so nothing starts when the computer boots.
+- **Checked here on Dec 11:** `docker compose config`; the database script on `postgres:15.20-alpine`, then migrate and seed as `omnibill_system`, the app login seeing no rows without a company, and the full suite (209 tests) passing with the system login not a superuser; SeaweedFS starting, the bucket created and created again without error, wrong keys refused, and a PDF saved through the app's `s3` disk and still there after a restart; `artisan package:discover` running with no `.env`, as the image build does.
+- **Not checked here:** building the app image. This container cannot reach Alpine's package server or PECL, so `apk add` and `pecl install` fail here.
+- **Still to do, by Nishant, on his laptop:**
+  1. If you have run the old Docker setup before, its database volume still has the old logins, and the setup script runs only on an empty volume. `docker compose down -v` deletes the local database, Redis and storage volumes so the next start begins fresh. Skip it if you have never started the stack.
+  2. `cp .env.example .env` (or set `DB_SYSTEM_USERNAME=omnibill_system`, `MAIL_HOST=mailpit` and `AWS_ENDPOINT=http://s3:8333` in your `.env`).
+  3. `docker compose up -d --build`, then `docker compose ps -a`: `deps` and `s3-bucket` should show "Exited (0)", and the rest "Up".
+  4. `docker compose exec app php artisan key:generate` and `docker compose exec app php artisan migrate --database=pgsql_system --seed`.
+  5. Open http://localhost:8000/up, and `docker compose logs worker` should show Horizon running.
+  6. `docker compose down` when you are done.
