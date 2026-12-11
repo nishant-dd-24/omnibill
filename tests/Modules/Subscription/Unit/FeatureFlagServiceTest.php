@@ -21,14 +21,14 @@ it('checks if tenant has feature', function () {
     ]);
     $plan->id = 'plan-123';
 
-    // Fake the cache for CatalogService
-    Cache::put('catalog:plans', Collection::make([$plan]));
+    // The catalog lists that plan.
+    $catalogService = Mockery::mock(CatalogService::class)->makePartial();
+    $catalogService->shouldReceive('getActivePlans')->andReturn(Collection::make([$plan]));
 
     // The tenant is on plan-123.
     $tenants = Mockery::mock(TenantDirectory::class);
     $tenants->shouldReceive('planIdFor')->with('tenant-123')->andReturn('plan-123');
 
-    $catalogService = new CatalogService;
     $service = new FeatureFlagService($catalogService, $tenants);
 
     expect($service->hasFeature('tenant-123', 'advanced_reporting'))->toBeTrue();

@@ -50,3 +50,21 @@ it('gets plan by id', function () {
     expect($found)->not->toBeNull()
         ->and($found?->id)->toBe($plan->id);
 });
+
+it('reads the cached plans back from a cache that stores them as text', function () {
+    // Redis, file and database caches serialize what they store; the array
+    // cache used by the other tests does not.
+    config(['cache.default' => 'file']);
+    Cache::clear();
+    Plan::factory()->create(['is_active' => true, 'name' => 'Test Plan']);
+    $service = new CatalogService;
+
+    $service->getActivePlans();
+    $cachedPlans = $service->getActivePlans();
+
+    expect($cachedPlans)->toHaveCount(1)
+        ->and($cachedPlans->first())->toBeInstanceOf(Plan::class)
+        ->and($cachedPlans->first()->prices)->toBeIterable();
+
+    Cache::clear();
+});

@@ -20,6 +20,12 @@ class Plan extends Model
     use HasUuids;
     use SoftDeletes;
 
+    /**
+     * Cache key of the active plan list that CatalogService keeps. Saving or
+     * deleting a plan clears it.
+     */
+    public const CATALOG_CACHE_KEY = 'catalog:plans:v2';
+
     protected $fillable = [
         'stripe_product_id',
         'name',
@@ -49,7 +55,7 @@ class Plan extends Model
     protected static function booted(): void
     {
         $clearCache = function () {
-            Cache::forget('catalog:plans');
+            Cache::forget(self::CATALOG_CACHE_KEY);
         };
 
         static::saved($clearCache);
