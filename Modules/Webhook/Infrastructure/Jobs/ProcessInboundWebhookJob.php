@@ -12,6 +12,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Modules\Payment\Application\Services\RecordGatewayPaymentResult;
 use Modules\Shared\Domain\Constants\QueueName;
+use Modules\Shared\Domain\Contracts\TenantDatabase;
 use Modules\Webhook\Domain\Exceptions\PaymentNotFoundForWebhook;
 use Modules\Webhook\Domain\Models\WebhookEvent;
 
@@ -50,9 +51,11 @@ class ProcessInboundWebhookJob implements ShouldQueue
         $this->onQueue(QueueName::WEBHOOKS);
     }
 
-    public function handle(RecordGatewayPaymentResult $paymentResults): void
+    public function handle(RecordGatewayPaymentResult $paymentResults, TenantDatabase $database): void
     {
-        $webhookEvent = WebhookEvent::find($this->webhookEventId);
+        // Stripe events belong to no single company, so only the system login
+        // can read or change them.
+        $webhookEvent = $database->executeBypassed(fn () => WebhookEvent::find($this->webhookEventId));
 
         if (! $webhookEvent) {
             return;
@@ -68,9 +71,9 @@ class ProcessInboundWebhookJob implements ShouldQueue
             $this->recordPaymentResult($webhookEvent, $paymentStatus, $paymentResults);
         }
 
-        $webhookEvent->update([
+        $database->executeBypassed(fn () => $webhookEvent->update([
             'processed_at' => Carbon::now(),
-        ]);
+        ]));
     }
 
     private function recordPaymentResult(
