@@ -3,10 +3,12 @@
 namespace App\Exceptions;
 
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Validation\ValidationException;
+use PDOException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class ApiResponseHandler
@@ -68,16 +70,32 @@ class ApiResponseHandler
             return 'http_error_'.$e->getStatusCode();
         }
 
+        if (self::isDatabaseError($e)) {
+            return 'database_error';
+        }
+
         return 'internal_error';
     }
 
     private static function getErrorMessage(\Throwable $e, int $statusCode): string
     {
+        // A database error's text holds the SQL and the connection's host,
+        // port and database name. It is never shown, even in debug mode;
+        // it is logged with the correlation id.
+        if (self::isDatabaseError($e)) {
+            return 'A database error occurred. Please contact support with your correlation_id.';
+        }
+
         // Don't leak internal details on 500 unless in debug mode
         if ($statusCode >= 500 && ! config('app.debug')) {
             return 'An unexpected error occurred. Please contact support with your correlation_id.';
         }
 
         return $e->getMessage() ?: 'An error occurred.';
+    }
+
+    private static function isDatabaseError(\Throwable $e): bool
+    {
+        return $e instanceof QueryException || $e instanceof PDOException;
     }
 }
