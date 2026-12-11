@@ -145,7 +145,14 @@ class AppServiceProvider extends ServiceProvider
         app('events')->listen(
             [JobProcessing::class, JobProcessed::class, JobExceptionOccurred::class, JobFailed::class],
             function () {
-                app(PostgresRlsManager::class)->clearTenantContext();
+                // Line the database setting up with the tenant bound in the app.
+                // A queue worker has none, so leftovers from the last job are
+                // cleared. A job run straight away inside a tenant's request
+                // or job must leave that tenant's rules in place.
+                $rls = app(PostgresRlsManager::class);
+                $tenantId = app()->bound(CurrentTenant::class) ? app(CurrentTenant::class)->id() : null;
+
+                $tenantId !== null ? $rls->setTenantContext($tenantId) : $rls->clearTenantContext();
             }
         );
     }
