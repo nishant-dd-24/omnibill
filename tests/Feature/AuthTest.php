@@ -49,3 +49,19 @@ it('rejects a login with the wrong password', function () {
         'password' => 'wrong',
     ])->assertStatus(401);
 });
+
+it('returns 401 when no token is sent', function () {
+    /** @var TestCase $this */
+    $this->getJson('/api/v1/me')
+        ->assertStatus(401)
+        ->assertJsonPath('error.code', 'unauthenticated');
+});
+
+it('returns 401 for an invalid token', function () {
+    /** @var TestCase $this */
+    $tenant = Tenant::create(['name' => 'Auth Tenant', 'status' => 'Active']);
+
+    $this->withHeaders(['X-Tenant-ID' => $tenant->id, 'Authorization' => 'Bearer 1|not-a-real-token'])
+        ->getJson('/api/v1/me')
+        ->assertStatus(401);
+});
