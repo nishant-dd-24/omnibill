@@ -14,7 +14,7 @@ use Modules\Payment\Application\Services\PaymentProcessor;
 use Modules\Payment\Domain\Models\Payment;
 use Modules\Shared\Domain\Constants\QueueName;
 use Modules\Shared\Domain\Context\CurrentTenant;
-use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
 use Modules\Webhook\Domain\Exceptions\PaymentNotFoundForWebhook;
 use Modules\Webhook\Domain\Models\WebhookEvent;
 
