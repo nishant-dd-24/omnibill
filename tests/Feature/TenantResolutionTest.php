@@ -20,11 +20,13 @@ it('rejects a tenant header that is not a UUID with 400', function (string $valu
     'slug' => ['acme'],
 ]);
 
-it('rejects a subdomain that is not a UUID with 400', function () {
+it('looks a subdomain up as a short name, not as a tenant id', function () {
     /** @var TestCase $this */
+    // Before short names, any subdomain was passed on as a tenant id and
+    // failed. Now an unknown one is simply not found.
     $this->getJson('http://acme.omnibill.test/api/v1/plans')
-        ->assertStatus(400)
-        ->assertJsonPath('error.code', 'invalid_tenant');
+        ->assertNotFound()
+        ->assertJsonPath('error.code', 'tenant_not_found');
 });
 
 it('does not treat an IP address host as a tenant subdomain', function () {
