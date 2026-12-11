@@ -172,7 +172,7 @@ OmniBill utilizes **Scramble** to automatically generate OpenAPI documentation d
 
 OmniBill is built for production operations (Phase 6 implementation):
 - **Laravel Pulse**: Accessible to Super Admins at `/pulse` for real-time queue, slow query, and business metric (MRR) dashboards.
-- **Spatie Health Checks**: Internal readiness probes pinging PostgreSQL, Redis, Queues, and the Stripe API located at `/api/v1/health`.
+- **Spatie Health Checks**: checks PostgreSQL, Redis, the queues and the Stripe API. `GET /api/v1/health` is public and returns only `{"status": "ok" | "failing", "checked_at": ...}` (30 calls a minute per address); `php artisan health:list` shows each check's result.
 - **Context Tracing**: Fully threaded `correlation_id` and `tenant_id` propagation across standard logs, queues, and HTTP boundaries.
 - **Disaster Recovery**: Automated database backups and S3 retention scheduled daily via `spatie/laravel-backup`.
 
