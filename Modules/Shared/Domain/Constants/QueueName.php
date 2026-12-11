@@ -14,5 +14,7 @@ class QueueName
 
     public const WEBHOOKS = 'webhooks';
 
+    public const WEBHOOKS_OUTBOUND = 'webhooks-outbound';
+
     public const DEFAULT = 'default';
 }

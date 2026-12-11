@@ -199,7 +199,8 @@ return [
     'defaults' => [
         'supervisor-1' => [
             'connection' => 'redis',
-            'queue' => ['default'],
+            // Every queue in Modules\Shared\Domain\Constants\QueueName, most urgent first.
+            'queue' => ['billing-critical', 'webhooks', 'invoicing', 'notifications', 'webhooks-outbound', 'default'],
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',
             'maxProcesses' => 1,
