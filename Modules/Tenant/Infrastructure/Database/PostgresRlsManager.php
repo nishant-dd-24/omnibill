@@ -7,8 +7,19 @@ namespace Modules\Tenant\Infrastructure\Database;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
+/**
+ * Sets the tenant that PostgreSQL row level security lets the app see.
+ *
+ * The app's normal database login never bypasses the tenant rules. Work that
+ * must see every tenant (seeding, background jobs that start without a
+ * tenant) runs on the separate system connection, whose login has the
+ * BYPASSRLS attribute. Nothing the app's login can run in SQL turns the
+ * rules off.
+ */
 class PostgresRlsManager
 {
+    public const SYSTEM_CONNECTION = 'pgsql_system';
+
     private function isPgsql(): bool
     {
         try {
@@ -27,7 +38,6 @@ class PostgresRlsManager
         if (! $this->isPgsql()) {
             return;
         }
-        DB::statement("SET omnibill.bypass_rls = 'off'");
         // Bound parameter: the value never becomes part of the SQL text.
         DB::select("SELECT set_config('omnibill.current_tenant_id', ?, false)", [$tenantId]);
     }
@@ -39,21 +49,16 @@ class PostgresRlsManager
         }
         try {
             DB::statement('RESET omnibill.current_tenant_id');
-            DB::statement('RESET omnibill.bypass_rls');
         } catch (\Exception $e) {
         }
     }
 
-    public function bypassRls(): void
-    {
-        if (! $this->isPgsql()) {
-            return;
-        }
-        DB::statement("SET omnibill.bypass_rls = 'on'");
-    }
-
     /**
-     * Executes a callback with RLS bypassed.
+     * Runs a callback on the system connection, which sees every tenant.
+     *
+     * While the callback runs, the system connection is the default one, so
+     * Eloquent models and the DB facade use it. Models loaded inside the
+     * callback keep that connection afterwards.
      *
      * @template T
      *
@@ -62,11 +67,16 @@ class PostgresRlsManager
      */
     public function executeBypassed(\Closure $callback): mixed
     {
-        $this->bypassRls();
+        if (! $this->isPgsql()) {
+            return $callback();
+        }
+
+        $previous = DB::getDefaultConnection();
+        DB::setDefaultConnection(self::SYSTEM_CONNECTION);
         try {
             return $callback();
         } finally {
-            $this->clearTenantContext();
+            DB::setDefaultConnection($previous);
         }
     }
 }

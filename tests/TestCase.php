@@ -2,11 +2,12 @@
 
 namespace Tests;
 
-use Illuminate\Foundation\Http\Events\RequestHandled;
+use Illuminate\Database\Connection;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
-use Illuminate\Queue\Events\JobFailed;
-use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\JobAttempted;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Context;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Modules\Customer\Domain\Models\Customer;
@@ -15,6 +16,7 @@ use Modules\Subscription\Domain\Models\Plan;
 use Modules\Subscription\Domain\Models\Price;
 use Modules\Tenant\Domain\Models\Tenant;
 use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use RuntimeException;
 
 /**
  * @property Tenant $tenant
@@ -26,6 +28,13 @@ use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
  */
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * How many HTTP requests or queued jobs are running right now. While it
+     * is above zero, queries on PostgreSQL run as the app's role, which the
+     * tenant rules apply to.
+     */
+    private int $appRoleDepth = 0;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -33,27 +42,77 @@ abstract class TestCase extends BaseTestCase
         // Tests must not reach real services; fake each call a test needs.
         Http::preventStrayRequests();
 
-        try {
-            $rlsManager = app(PostgresRlsManager::class);
-            $rlsManager->bypassRls();
-
-            Event::listen(RequestHandled::class, function () use ($rlsManager) {
-                $rlsManager->bypassRls();
-            });
-            Event::listen(JobProcessed::class, function () use ($rlsManager) {
-                $rlsManager->bypassRls();
-            });
-            Event::listen(JobFailed::class, function () use ($rlsManager) {
-                $rlsManager->bypassRls();
-            });
-        } catch (\Throwable $e) {
-            // Ignore if class does not exist or fails to resolve
-        }
+        $this->applyTenantRulesInRequestsAndJobs();
     }
 
     protected function tearDown(): void
     {
         Context::flush();
         parent::tearDown();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public function call($method, $uri, $parameters = [], $cookies = [], $files = [], $server = [], $content = null)
+    {
+        return $this->asAppRole(fn () => parent::call($method, $uri, $parameters, $cookies, $files, $server, $content));
+    }
+
+    /**
+     * Runs a callback as the app's database role, as a request or job would.
+     *
+     * @template T
+     *
+     * @param  \Closure(): T  $callback
+     * @return T
+     */
+    public function asAppRole(\Closure $callback): mixed
+    {
+        $this->appRoleDepth++;
+        try {
+            return $callback();
+        } finally {
+            $this->appRoleDepth--;
+        }
+    }
+
+    /**
+     * On PostgreSQL the tests log in as the system role (BYPASSRLS), so test
+     * setup can create and check rows for any tenant. Requests and jobs run
+     * as the app's role (DB_TEST_APP_ROLE), so the tenant rules apply to them
+     * as in production. The system connection shares the test's connection,
+     * so it sees rows that the test has not committed.
+     */
+    private function applyTenantRulesInRequestsAndJobs(): void
+    {
+        $default = DB::getDefaultConnection();
+        if (DB::connection($default)->getDriverName() !== 'pgsql') {
+            return;
+        }
+
+        $appRole = env('DB_TEST_APP_ROLE');
+        if (! is_string($appRole) || $appRole === '') {
+            throw new RuntimeException('Set DB_TEST_APP_ROLE to the app\'s database role to run the tests on PostgreSQL.');
+        }
+        $setAppRole = 'SET ROLE "'.str_replace('"', '""', $appRole).'"';
+
+        DB::purge(PostgresRlsManager::SYSTEM_CONNECTION);
+        DB::extend(PostgresRlsManager::SYSTEM_CONNECTION, fn () => DB::connection($default));
+
+        DB::connection($default)->beforeExecuting(function (string $query, array $bindings, Connection $connection) use ($setAppRole) {
+            $asSystem = DB::getDefaultConnection() === PostgresRlsManager::SYSTEM_CONNECTION;
+            if ($connection->getRawPdo() === null) {
+                $connection->reconnect();
+            }
+            $connection->getPdo()->exec($this->appRoleDepth > 0 && ! $asSystem ? $setAppRole : 'RESET ROLE');
+        });
+
+        Event::listen(JobProcessing::class, function () {
+            $this->appRoleDepth++;
+        });
+        Event::listen(JobAttempted::class, function () {
+            $this->appRoleDepth = max(0, $this->appRoleDepth - 1);
+        });
     }
 }

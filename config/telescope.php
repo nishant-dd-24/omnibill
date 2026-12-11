@@ -60,6 +60,9 @@ return [
     'storage' => [
         'database' => [
             'connection' => env('DB_CONNECTION', 'mysql'),
+            // Connection for Telescope's migration. Empty means the one that
+            // `migrate --database=...` runs on, so the system login owns the tables.
+            'migration_connection' => env('TELESCOPE_MIGRATION_DB_CONNECTION'),
             'chunk' => 1000,
         ],
     ],
