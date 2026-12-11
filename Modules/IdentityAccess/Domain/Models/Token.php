@@ -8,5 +8,9 @@ use Laravel\Sanctum\PersonalAccessToken as SanctumPersonalAccessToken;
 
 class Token extends SanctumPersonalAccessToken
 {
-    // Custom Token model to fit the domain, if necessary.
+    /**
+     * Sanctum's migration creates `personal_access_tokens`; without this the
+     * subclass name makes Eloquent look for a `tokens` table that does not exist.
+     */
+    protected $table = 'personal_access_tokens';
 }
