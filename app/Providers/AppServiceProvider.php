@@ -124,8 +124,9 @@ class AppServiceProvider extends ServiceProvider
             return Str::startsWith($route->uri, 'api/');
         });
 
+        // RestrictedDocsAccess always lets local development in.
         Gate::define('viewApiDocs', function ($user = null) {
-            return true;
+            return config('scramble.public') === true;
         });
 
         // The plan catalog is global to every tenant, so only platform operators edit it.
