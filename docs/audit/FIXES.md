@@ -45,6 +45,19 @@ Each fix is its own commit with a test that failed before and passes after, unle
 | F-A10.3 README says Production Ready | Fixed | docs: describe the project as in development, not production ready |
 | F-A9.7 API tokens never expire (his choice: 7 days) | Fixed | fix(auth): make API tokens expire 7 days after login |
 | F-A5.2 no test of the real login or webhook settings | Already fixed by the F-A3.1 and F-A2.1 commits: `tests/Feature/AuthTest.php` logs in through `POST /api/v1/login` and uses the token, and `StripeWebhookControllerTest` checks that the shipped config reads `STRIPE_WEBHOOK_SECRET` | none |
+| F-A1.3 no npm lock file (his ask: fix the small findings too) | Fixed; CI now runs `npm ci` and `npm run build` | build: commit package-lock.json and build the frontend in CI |
+| F-A1.4 build downloads fonts | Fixed; `npm run build` works with no internet | build: stop npm run build downloading fonts |
+| F-A2.6 / F-A9.10 committed `.env.testing` and key | Fixed; tests take APP_KEY from the environment or `.env`, or make one for the run | test: remove the committed .env.testing and its key |
+| F-A2.7 `APP_NAME=Laravel` | Fixed (the image tags were pinned by the Docker fix) | chore(env): name the app OmniBill |
+| F-A3.5 database error text in responses | Fixed in every mode, debug included | fix(api): never show database error text in API responses |
+| F-A8.7 RLS rollback leaves FORCE set, and F-A4.4 redundant policy branch | Fixed; F-A4.4 was already gone from the live policies | fix(rls): undo FORCE when the RLS migration is rolled back |
+| F-A6.2 PHPStan skips `database/` and `routes/`; unused `check_imports.php` | Fixed; `tests/` stays out (339 Pest-only errors) | chore(phpstan): analyse database/ and routes/ too; chore: remove check_imports.php |
+| F-A6.1 badge says Level Max, config says 9 | Fixed by raising the level to max | chore(phpstan): raise the level to max, as the README badge says |
+| F-A8.6 TenantConfig keeps the first tenant's settings | Fixed | fix(tenancy): stop TenantConfig keeping the first tenant's settings |
+| F-A9.9 health check shows internals | Fixed | fix(health): show only the overall status on the public health check |
+| F-A9.8 / F-A10.8 API docs open to anyone | Fixed: open locally, elsewhere only with `API_DOCS_PUBLIC=true` | fix(docs): close the API docs outside local development |
+| F-A9.11 / F-A10.6 Horizon, Telescope and Pulse access | Gates now allow super admins; the dashboards still need a browser login the app lacks, so on a server they stay closed | fix(ops): let super admins open Horizon and Telescope, as with Pulse |
+| F-A10.7 backups only on the local disk | Fixed: `BACKUP_DISKS` (default `local`) | feat(backup): store backups on the disks in BACKUP_DISKS |
 
 ## Still failing on purpose
 
@@ -56,9 +69,11 @@ Nothing.
 
 ## Not fixed yet
 
-These findings in FINDINGS.md have no fix on this branch.
+Every finding in FINDINGS.md has a fix on this branch. Left as is:
 
-- Low: F-A1.3, F-A1.4, F-A2.6, F-A2.7 (`APP_NAME=Laravel`), F-A3.5, F-A4.4, F-A6.1, F-A6.2, F-A8.6, F-A8.7, F-A9.8, F-A9.9, F-A9.10, F-A9.11, F-A10.6, F-A10.7, F-A10.8.
+- Horizon, Telescope and Pulse can't be opened on a server, because the app has no browser login (F-A9.11, F-A10.6).
+- Backup failure e-mails in `config/backup.php` still go to the placeholder `your@example.com`.
+- The test key that `.env.testing` held is still in the git history; it was only ever a test key.
 
 ## How the two database logins work
 
