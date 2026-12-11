@@ -60,12 +60,22 @@ jobs:
         DB_DATABASE: testing
         DB_USERNAME: root
         DB_PASSWORD: password
+        DB_TEST_APP_ROLE: omnibill_app
         CACHE_STORE: redis
         QUEUE_CONNECTION: redis
         SESSION_DRIVER: redis
         REDIS_HOST: 127.0.0.1
       run: |
-        PGPASSWORD=password psql -h 127.0.0.1 -U root -d testing -c "ALTER ROLE root NOSUPERUSER NOBYPASSRLS;"
+        # root becomes the system login (owns the tables, BYPASSRLS, not a
+        # superuser). Requests and jobs in the tests run as omnibill_app,
+        # the app's role, which row level security always applies to.
+        PGPASSWORD=password psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U root -d testing <<'SQL'
+        CREATE ROLE omnibill_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+        GRANT omnibill_app TO root;
+        ALTER DEFAULT PRIVILEGES FOR ROLE root IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO omnibill_app;
+        ALTER DEFAULT PRIVILEGES FOR ROLE root IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO omnibill_app;
+        ALTER ROLE root NOSUPERUSER BYPASSRLS;
+        SQL
         vendor/bin/pest
 
     - name: Export OpenAPI Schema
