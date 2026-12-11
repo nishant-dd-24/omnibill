@@ -13,3 +13,9 @@ it('uses a Redis client that needs no PHP extension', function () {
     expect($values['REDIS_CLIENT'] ?? null)->toBe('predis')
         ->and(class_exists(Client::class))->toBeTrue();
 });
+
+// Tests take their encryption key from .env, the environment or
+// tests/bootstrap.php, so no key is kept in the repository.
+it('keeps no committed test settings file with a key in it', function () {
+    expect(file_exists(dirname(__DIR__, 2).'/.env.testing'))->toBeFalse();
+});
