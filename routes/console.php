@@ -18,3 +18,6 @@ Schedule::command('omnibill:orchestrate-dunning')->dailyAt('03:00')->withoutOver
 
 // Outbox: hand recorded events (such as outbound webhooks) to the queues.
 Schedule::command('omnibill:dispatch-outbox')->everyMinute()->withoutOverlapping();
+
+// Delete API tokens that expired more than a day ago.
+Schedule::command('sanctum:prune-expired --hours=24')->dailyAt('04:00');

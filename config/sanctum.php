@@ -50,7 +50,9 @@ return [
     |
     */
 
-    'expiration' => null,
+    // A token stops working this many minutes after it was issued, and
+    // the user signs in again. 10080 minutes is 7 days.
+    'expiration' => (int) env('SANCTUM_TOKEN_EXPIRATION', 10080),
 
     /*
     |--------------------------------------------------------------------------
