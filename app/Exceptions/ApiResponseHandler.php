@@ -2,6 +2,7 @@
 
 namespace App\Exceptions;
 
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
@@ -42,6 +43,9 @@ class ApiResponseHandler
         if ($e instanceof ValidationException) {
             return $e->status;
         }
+        if ($e instanceof AuthenticationException) {
+            return 401;
+        }
 
         return 500;
     }
@@ -54,6 +58,10 @@ class ApiResponseHandler
 
         if ($e instanceof ValidationException) {
             return 'validation_failed';
+        }
+
+        if ($e instanceof AuthenticationException) {
+            return 'unauthenticated';
         }
 
         if ($e instanceof HttpExceptionInterface) {
