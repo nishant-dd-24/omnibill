@@ -63,4 +63,14 @@ class Subscription extends Model
     {
         return $this->hasMany(SubscriptionItem::class);
     }
+
+    /**
+     * The ids its domain events carry: new SomeEvent(...$model->eventIds()).
+     *
+     * @return array{string, string, string}
+     */
+    public function eventIds(): array
+    {
+        return [(string) $this->id, (string) $this->tenant_id, (string) $this->customer_id];
+    }
 }

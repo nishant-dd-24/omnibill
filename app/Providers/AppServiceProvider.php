@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use Dedoc\Scramble\Scramble;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobExceptionOccurred;
@@ -16,17 +17,27 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
+use Modules\Customer\Application\Services\CustomerDirectory;
 use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\Token;
+use Modules\IdentityAccess\Domain\Models\User;
 use Modules\Invoice\Application\Adapters\InvoiceRendererInterface;
 use Modules\Invoice\Infrastructure\Adapters\DompdfInvoiceRenderer;
+use Modules\Payment\Application\Adapters\BillingGatewayInterface;
+use Modules\Payment\Infrastructure\Adapters\StripeAdapter;
 use Modules\Shared\Domain\Context\CurrentTenant;
 use Modules\Shared\Domain\Context\TenantConfig;
+use Modules\Shared\Domain\Contracts\FindCustomer;
+use Modules\Shared\Domain\Contracts\FindTenant;
 use Modules\Shared\Domain\Contracts\GetTenantSettings;
-use Modules\Subscription\Application\Adapters\BillingGatewayInterface;
-use Modules\Subscription\Infrastructure\Adapters\StripeAdapter;
+use Modules\Shared\Domain\Contracts\QueuesOutboundWebhooks;
+use Modules\Shared\Domain\Contracts\TenantDatabase;
+use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
 use Modules\Tenant\Infrastructure\CachingGetTenantSettings;
-use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Tenant\Infrastructure\EloquentFindTenant;
+use Modules\Webhook\Application\Services\QueueOutboundWebhook;
+use Modules\Webhook\Infrastructure\Http\DnsHostResolver;
+use Modules\Webhook\Infrastructure\Http\HostResolver;
 use Ramsey\Uuid\Uuid;
 use Spatie\Health\Checks\Checks\CacheCheck;
 use Spatie\Health\Checks\Checks\DatabaseCheck;
@@ -43,6 +54,11 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(GetTenantSettings::class, CachingGetTenantSettings::class);
+        $this->app->bind(FindTenant::class, EloquentFindTenant::class);
+        $this->app->bind(HostResolver::class, DnsHostResolver::class);
+        $this->app->bind(QueuesOutboundWebhooks::class, QueueOutboundWebhook::class);
+        $this->app->bind(FindCustomer::class, CustomerDirectory::class);
+        $this->app->bind(TenantDatabase::class, fn (Application $app) => $app->make(PostgresRlsManager::class));
         $this->app->bind(
             BillingGatewayInterface::class,
             StripeAdapter::class
@@ -51,7 +67,10 @@ class AppServiceProvider extends ServiceProvider
             InvoiceRendererInterface::class,
             DompdfInvoiceRenderer::class
         );
-        $this->app->singleton(TenantConfig::class);
+        // Not a singleton: a queue worker or Octane serves many tenants from
+        // one container, and each TenantConfig reads the tenant bound when it
+        // is made. The settings themselves are cached by GetTenantSettings.
+        $this->app->bind(TenantConfig::class);
     }
 
     /**
@@ -73,6 +92,13 @@ class AppServiceProvider extends ServiceProvider
 
             // IP based for unauthenticated/unresolved tenant requests (e.g., login)
             return Limit::perMinute(60)->by($request->ip());
+        });
+
+        // Password guessing: 5 tries a minute per e-mail and IP.
+        RateLimiter::for('login', function (Request $request) {
+            $email = $request->input('email');
+
+            return Limit::perMinute(5)->by(Str::lower(is_string($email) ? $email : '').'|'.$request->ip());
         });
 
         Str::createUuidsUsing(function () {
@@ -98,12 +124,28 @@ class AppServiceProvider extends ServiceProvider
             return Str::startsWith($route->uri, 'api/');
         });
 
+        // RestrictedDocsAccess always lets local development in.
         Gate::define('viewApiDocs', function ($user = null) {
-            return true;
+            return config('scramble.public') === true;
+        });
+
+        // The plan catalog is global to every tenant, so only platform operators edit it.
+        Gate::define('manageCatalog', function ($user = null) {
+            return $user instanceof User && $user->hasRole(Role::SUPER_ADMIN);
+        });
+
+        // Members manage billing; only a tenant admin changes where the
+        // tenant's events are sent or reads who did what.
+        Gate::define('manageWebhookConfig', function ($user = null) {
+            return $user instanceof User && $user->hasRole(Role::TENANT_ADMIN);
+        });
+
+        Gate::define('viewAuditLog', function ($user = null) {
+            return $user instanceof User && $user->hasRole(Role::TENANT_ADMIN);
         });
 
         Gate::define('viewPulse', function ($user = null) {
-            return $user !== null && $user->hasRole(Role::SUPER_ADMIN);
+            return $user instanceof User && $user->hasRole(Role::SUPER_ADMIN);
         });
 
         $checks = [
@@ -122,7 +164,14 @@ class AppServiceProvider extends ServiceProvider
         app('events')->listen(
             [JobProcessing::class, JobProcessed::class, JobExceptionOccurred::class, JobFailed::class],
             function () {
-                app(PostgresRlsManager::class)->clearTenantContext();
+                // Line the database setting up with the tenant bound in the app.
+                // A queue worker has none, so leftovers from the last job are
+                // cleared. A job run straight away inside a tenant's request
+                // or job must leave that tenant's rules in place.
+                $rls = app(PostgresRlsManager::class);
+                $tenantId = app()->bound(CurrentTenant::class) ? app(CurrentTenant::class)->id() : null;
+
+                $tenantId !== null ? $rls->setTenantContext($tenantId) : $rls->clearTenantContext();
             }
         );
     }

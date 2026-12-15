@@ -11,7 +11,7 @@ uses(TestCase::class);
 it('binds the tenant context if tenantId is present on the job', function () {
     $job = new class
     {
-        public string $tenantId = 'test-tenant-123';
+        public string $tenantId = '01a26496-c782-73c4-8626-512c195e9f59';
     };
 
     $middleware = new BindTenantContext;
@@ -24,7 +24,7 @@ it('binds the tenant context if tenantId is present on the job', function () {
     });
 
     expect($called)->toBeTrue()
-        ->and($boundTenantId)->toBe('test-tenant-123');
+        ->and($boundTenantId)->toBe('01a26496-c782-73c4-8626-512c195e9f59');
 });
 
 it('does not crash if tenantId is missing', function () {

@@ -12,8 +12,11 @@ class UpdateTenantSettingsService
     /**
      * @param  array<string, mixed>  $settings
      */
-    public function execute(Tenant $tenant, array $settings): void
+    public function execute(string $tenantId, array $settings): void
     {
+        /** @var Tenant $tenant */
+        $tenant = Tenant::query()->findOrFail($tenantId);
+
         /** @var TenantSettings $tenantSettings */
         $tenantSettings = $tenant->settings()->firstOrCreate([]);
 

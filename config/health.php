@@ -13,7 +13,8 @@ return [
      */
     'result_stores' => [
         EloquentHealthResultStore::class => [
-            'connection' => env('HEALTH_DB_CONNECTION', env('DB_CONNECTION')),
+            // Empty means the default connection, so migrations follow --database.
+            'connection' => env('HEALTH_DB_CONNECTION'),
             'model' => HealthCheckResultHistoryItem::class,
             'keep_history_for_days' => 5,
         ],

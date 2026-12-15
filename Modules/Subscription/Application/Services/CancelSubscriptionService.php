@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Modules\Subscription\Application\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Modules\Subscription\Domain\Events\SubscriptionCancelled;
 use Modules\Subscription\Domain\Models\Subscription;
 use Modules\Subscription\Domain\Services\SubscriptionStateMachine;
@@ -25,7 +26,7 @@ class CancelSubscriptionService
                 $this->stateMachine->cancel($subscription);
                 $subscription->save();
 
-                event(new SubscriptionCancelled($subscription));
+                Event::dispatch(new SubscriptionCancelled(...$subscription->eventIds()));
             }
 
             return $subscription;

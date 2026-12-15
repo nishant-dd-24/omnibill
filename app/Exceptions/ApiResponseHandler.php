@@ -2,10 +2,13 @@
 
 namespace App\Exceptions;
 
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Validation\ValidationException;
+use PDOException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 class ApiResponseHandler
@@ -42,6 +45,9 @@ class ApiResponseHandler
         if ($e instanceof ValidationException) {
             return $e->status;
         }
+        if ($e instanceof AuthenticationException) {
+            return 401;
+        }
 
         return 500;
     }
@@ -49,15 +55,27 @@ class ApiResponseHandler
     private static function getErrorCode(\Throwable $e): string
     {
         if (method_exists($e, 'getErrorCode')) {
-            return (string) $e->getErrorCode();
+            $code = $e->getErrorCode();
+
+            if (is_scalar($code)) {
+                return (string) $code;
+            }
         }
 
         if ($e instanceof ValidationException) {
             return 'validation_failed';
         }
 
+        if ($e instanceof AuthenticationException) {
+            return 'unauthenticated';
+        }
+
         if ($e instanceof HttpExceptionInterface) {
             return 'http_error_'.$e->getStatusCode();
+        }
+
+        if (self::isDatabaseError($e)) {
+            return 'database_error';
         }
 
         return 'internal_error';
@@ -65,11 +83,23 @@ class ApiResponseHandler
 
     private static function getErrorMessage(\Throwable $e, int $statusCode): string
     {
+        // A database error's text holds the SQL and the connection's host,
+        // port and database name. It is never shown, even in debug mode;
+        // it is logged with the correlation id.
+        if (self::isDatabaseError($e)) {
+            return 'A database error occurred. Please contact support with your correlation_id.';
+        }
+
         // Don't leak internal details on 500 unless in debug mode
         if ($statusCode >= 500 && ! config('app.debug')) {
             return 'An unexpected error occurred. Please contact support with your correlation_id.';
         }
 
         return $e->getMessage() ?: 'An error occurred.';
+    }
+
+    private static function isDatabaseError(\Throwable $e): bool
+    {
+        return $e instanceof QueryException || $e instanceof PDOException;
     }
 }

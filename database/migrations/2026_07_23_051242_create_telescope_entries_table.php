@@ -11,7 +11,7 @@ return new class extends Migration
      */
     public function getConnection(): ?string
     {
-        $connection = config('telescope.storage.database.connection');
+        $connection = config('telescope.storage.database.migration_connection');
 
         return is_string($connection) ? $connection : null;
     }

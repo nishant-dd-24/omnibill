@@ -13,7 +13,7 @@ use Modules\Tenant\Domain\Models\Tenant;
 uses(RefreshDatabase::class);
 
 it('generates a draft invoice with line items', function () {
-    $service = new GenerateDraftInvoiceService;
+    $service = app(GenerateDraftInvoiceService::class);
 
     $tenant = Tenant::create(['name' => 'Test Tenant', 'status' => 'Active']);
     app()->instance(CurrentTenant::class, new CurrentTenant((string) $tenant->id));

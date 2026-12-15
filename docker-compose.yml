@@ -1,69 +1,131 @@
+# Local development stack. Nothing here starts by itself when your computer
+# boots: services run only while you have `docker compose up` running.
+
+# Addresses the app and the queue worker both use to reach the other
+# services. They win over the same names in your .env file.
+x-app-environment: &app-environment
+  DB_HOST: pgsql
+  DB_PORT: "5432"
+  REDIS_HOST: redis
+  MAIL_HOST: mailpit
+  MAIL_PORT: "1025"
+  AWS_ENDPOINT: http://s3:8333
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: omnibill-app:local
+  volumes:
+    - .:/var/www/html
+  environment: *app-environment
+
 services:
+  # Runs once: installs the PHP packages into your checkout, then exits.
+  # The app and the worker wait for it, so they never start without them
+  # and never install at the same time.
+  deps:
+    <<: *app
+    command: composer install --no-interaction --prefer-dist
+
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    <<: *app
     command: php artisan serve --host=0.0.0.0 --port=8000
     ports:
       - "8000:8000"
-    volumes:
-      - .:/var/www/html
-    environment:
-      - DB_HOST=pgsql
-      - REDIS_HOST=redis
     depends_on:
-      - pgsql
-      - redis
-      - minio
+      deps:
+        condition: service_completed_successfully
+      pgsql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      s3-bucket:
+        condition: service_completed_successfully
 
   worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    <<: *app
     command: php artisan horizon
-    volumes:
-      - .:/var/www/html
     depends_on:
-      - pgsql
-      - redis
+      deps:
+        condition: service_completed_successfully
+      pgsql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      s3-bucket:
+        condition: service_completed_successfully
 
   pgsql:
-    image: postgres:15-alpine
+    image: postgres:15.20-alpine
     environment:
       POSTGRES_DB: omnibill
       POSTGRES_USER: omnibill
       POSTGRES_PASSWORD: secret
     ports:
-      - "5432:5432"
+      # Set FORWARD_DB_PORT if a PostgreSQL on your computer already uses 5432.
+      - "${FORWARD_DB_PORT:-5432}:5432"
     volumes:
       - pgsql-data:/var/lib/postgresql/data
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U omnibill -d omnibill"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     ports:
       - "6379:6379"
     volumes:
       - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
-  mailhog:
-    image: mailhog/mailhog:latest
+  # Catches every e-mail the app sends; nothing reaches a real inbox.
+  # Read them at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.35.0
     ports:
       - "1025:1025"
       - "8025:8025"
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":8900"
-    environment:
-      MINIO_ROOT_USER: omnibill
-      MINIO_ROOT_PASSWORD: secretpassword
+  # S3-compatible storage for invoice PDFs (SeaweedFS).
+  s3:
+    image: chrislusf/seaweedfs:4.57
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     ports:
-      - "9000:9000"
-      - "8900:8900"
+      - "8333:8333"
     volumes:
-      - minio-data:/data
+      - s3-data:/data
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Runs once: creates the bucket the app saves PDFs to, then exits.
+  s3-bucket:
+    image: amazon/aws-cli:2.43.7
+    environment:
+      AWS_ACCESS_KEY_ID: omnibill
+      AWS_SECRET_ACCESS_KEY: secretpassword
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        aws --endpoint-url http://s3:8333 s3api head-bucket --bucket local-bucket 2>/dev/null
+        || aws --endpoint-url http://s3:8333 s3 mb s3://local-bucket
+    depends_on:
+      s3:
+        condition: service_healthy
 
 volumes:
   pgsql-data:
   redis-data:
-  minio-data:
+  s3-data:

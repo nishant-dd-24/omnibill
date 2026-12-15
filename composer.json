@@ -14,10 +14,11 @@
         "laravel/pulse": "^1.7",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.0",
+        "league/flysystem-aws-s3-v3": "^3.25",
         "predis/predis": "^3.5",
         "spatie/laravel-backup": "^10.3",
         "spatie/laravel-health": "^1.40",
-        "stripe/stripe-php": "^21.0"
+        "stripe/stripe-php": "^23.1"
     },
     "require-dev": {
         "barryvdh/laravel-ide-helper": "^3.7",
@@ -53,17 +54,26 @@
             "composer install",
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
             "@php artisan key:generate",
-            "@php artisan migrate --force",
+            "@php artisan migrate --database=pgsql_system --force",
             "npm install --ignore-scripts",
             "npm run build"
         ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "npx concurrently -c \"#93c5fd,#c4b5fd,#fb7185,#fdba74\" \"php artisan serve\" \"php artisan queue:listen --tries=1 --timeout=0\" \"php artisan pail --timeout=0\" \"npm run dev\" --names=server,queue,logs,vite --kill-others"
+            "npx concurrently -c \"#93c5fd,#c4b5fd,#fb7185,#fdba74\" \"php artisan serve\" \"php artisan queue:listen --queue=billing-critical,webhooks,invoicing,notifications,webhooks-outbound,default --tries=1 --timeout=0\" \"php artisan pail --timeout=0\" \"npm run dev\" --names=server,queue,logs,vite --kill-others"
         ],
         "test": [
             "@php artisan config:clear --ansi @no_additional_args",
             "@php artisan test"
+        ],
+        "test:pgsql": [
+            "@putenv DB_CONNECTION=pgsql",
+            "@putenv DB_DATABASE=omnibill_testing",
+            "@putenv DB_USERNAME=omnibill_system",
+            "@putenv DB_PASSWORD=secret",
+            "@putenv DB_TEST_APP_ROLE=omnibill_app",
+            "@php artisan config:clear --ansi @no_additional_args",
+            "@php vendor/bin/pest"
         ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
@@ -99,5 +109,8 @@
         }
     },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "scripts-descriptions": {
+        "test:pgsql": "Run the tests on PostgreSQL, with the tenant rules, against the omnibill_testing database of the Docker stack."
+    }
 }
