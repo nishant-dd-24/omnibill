@@ -1,12 +1,32 @@
 name: CI
 
+# Every branch is checked on each push, so a change is tested before it
+# reaches main, not after.
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "**" ]
   pull_request:
     branches: [ "main" ]
 
 jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: npm
+
+    # npm ci installs exactly what package-lock.json lists.
+    - name: Install Dependencies
+      run: npm ci
+
+    - name: Build
+      run: npm run build
+
   test:
     runs-on: ubuntu-latest
     services:
@@ -60,12 +80,23 @@ jobs:
         DB_DATABASE: testing
         DB_USERNAME: root
         DB_PASSWORD: password
-        CACHE_STORE: redis
-        QUEUE_CONNECTION: redis
-        SESSION_DRIVER: redis
+        DB_TEST_APP_ROLE: omnibill_app
+        # Cache, queue and session stay as phpunit.xml sets them (array and
+        # sync): the tests expect jobs to run straight away and a fresh cache
+        # in each test. Caching a value that a serializing store such as
+        # Redis cannot return is covered by CatalogServiceTest.
         REDIS_HOST: 127.0.0.1
       run: |
-        PGPASSWORD=password psql -h 127.0.0.1 -U root -d testing -c "ALTER ROLE root NOSUPERUSER NOBYPASSRLS;"
+        # root becomes the system login (owns the tables, BYPASSRLS, not a
+        # superuser). Requests and jobs in the tests run as omnibill_app,
+        # the app's role, which row level security always applies to.
+        PGPASSWORD=password psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U root -d testing <<'SQL'
+        CREATE ROLE omnibill_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+        GRANT omnibill_app TO root;
+        ALTER DEFAULT PRIVILEGES FOR ROLE root IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO omnibill_app;
+        ALTER DEFAULT PRIVILEGES FOR ROLE root IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO omnibill_app;
+        ALTER ROLE root NOSUPERUSER BYPASSRLS;
+        SQL
         vendor/bin/pest
 
     - name: Export OpenAPI Schema

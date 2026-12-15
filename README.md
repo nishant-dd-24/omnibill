@@ -18,7 +18,7 @@ OmniBill is a high-performance, strictly isolated, multi-tenant billing engine b
 
 Designed for SaaS organizations processing complex recurring revenue models, OmniBill acts as an isolated financial ledger and subscription orchestrator. It acts as an abstraction layer over Stripe, prioritizing **correctness, maintainability, and auditability** over premature optimization. The system is designed to handle thousands of tenants securely, enforcing strict data isolation while orchestrating complex asynchronous payment workflows.
 
-> **Status**: 🟢 **Version 1.0 (Production Ready)**
+> **Status**: 🟡 **In development, not yet production ready.** The billing flow (subscriptions, renewals, invoices, Stripe payments, webhooks) works and is tested, but it has not run in production. Before a first release: a payment through Stripe test mode, a check of the Docker build, and the open items in [`docs/audit/FIXES.md`](docs/audit/FIXES.md).
 
 ## Key Features
 
@@ -118,23 +118,21 @@ Frictionless developer onboarding is a priority. OmniBill is containerized out o
    # Update STRIPE_SECRET and STRIPE_WEBHOOK_SECRET in .env if needed
    ```
 
-3. **Spin up the Infrastructure:**
+3. **Build and start the stack:**
    ```bash
-   docker compose up -d
+   docker compose up -d --build
    ```
+   The first run builds the app image and installs the PHP packages into your checkout (the one-off `deps` service), so it takes a few minutes. It also creates the `local-bucket` storage bucket. The app and the queue worker start once both are done.
 
-4. **Install Dependencies:**
-   ```bash
-   docker compose exec app composer install
-   ```
-
-5. **Generate Keys & Migrate the Database:**
+4. **Generate Keys & Migrate the Database:**
    ```bash
    docker compose exec app php artisan key:generate
-   docker compose exec app php artisan migrate --seed
+   docker compose exec app php artisan migrate --database=pgsql_system --seed
    ```
 
-The API is now running locally at `http://localhost:8000`.
+The API is now running locally at `http://localhost:8000`. E-mails the app sends are caught by Mailpit at `http://localhost:8025`, and invoice PDFs are saved to the S3-compatible store on port `8333`.
+
+Stop everything with `docker compose down`. Nothing in the stack starts by itself when your computer boots. If a PostgreSQL on your computer already uses port 5432, set `FORWARD_DB_PORT` (for example `FORWARD_DB_PORT=5433 docker compose up -d`).
 
 ## Development Workflow
 
@@ -145,6 +143,12 @@ OmniBill uses [Pest](https://pestphp.com/) for its elegant, expectation-based te
 ```bash
 docker compose exec app vendor/bin/pest
 ```
+The suite runs on SQLite by default, which has no row level security, so the tenant isolation tests are skipped there. Run them on PostgreSQL with:
+```bash
+docker compose exec app composer test:pgsql
+```
+That runs the whole suite on the `omnibill_testing` database (your development data is untouched), logged in as the system role (BYPASSRLS) with `DB_TEST_APP_ROLE` set to the app's role; requests and jobs in the tests then run as that role, so row level security applies to them. The system role must be a member of the app's role (`GRANT omnibill_app TO omnibill_system`), as in the Docker setup and CI.
+
 *To verify architectural boundaries specifically, run:* `docker compose exec app vendor/bin/pest --group arch`
 
 ### Static Analysis & Formatting
@@ -162,21 +166,24 @@ docker compose exec app vendor/bin/phpstan analyse
 OmniBill utilizes **Scramble** to automatically generate OpenAPI documentation directly from source code and docblocks, completely eliminating documentation drift.
 
 - **Local UI:** Start the application and navigate to `http://localhost:8000/docs/api`.
+- **Access:** the docs are always open when `APP_ENV=local`. In any other environment they are closed unless `API_DOCS_PUBLIC=true`.
 - **Exported Schema:** A static `openapi.json` is generated on every successful CI/CD deployment.
 
 ## Operations & Observability
 
 OmniBill is built for production operations (Phase 6 implementation):
-- **Laravel Pulse**: Accessible to Super Admins at `/pulse` for real-time queue, slow query, and business metric (MRR) dashboards.
-- **Spatie Health Checks**: Internal readiness probes pinging PostgreSQL, Redis, Queues, and the Stripe API located at `/api/v1/health`.
+- **Laravel Pulse** (`/pulse`), **Horizon** (`/horizon`) and **Telescope** (`/telescope`): queue, slow query and business metric (MRR) dashboards. Locally (`APP_ENV=local`) anyone can open them. Elsewhere only super admins may, and the dashboards use the browser (session) login, which OmniBill does not have yet: the API uses tokens. So on a server they stay closed for now; `php artisan horizon:status` and `php artisan health:list` work there.
+- **Spatie Health Checks**: checks PostgreSQL, Redis, the queues and the Stripe API. `GET /api/v1/health` is public and returns only `{"status": "ok" | "failing", "checked_at": ...}` (30 calls a minute per address); `php artisan health:list` shows each check's result.
 - **Context Tracing**: Fully threaded `correlation_id` and `tenant_id` propagation across standard logs, queues, and HTTP boundaries.
-- **Disaster Recovery**: Automated database backups and S3 retention scheduled daily via `spatie/laravel-backup`.
+- **Disaster Recovery**: `spatie/laravel-backup` backs up the database daily at 02:00 and deletes old backups at 01:00. Backups go to the disks in `BACKUP_DISKS` (default `local`); set `BACKUP_DISKS=s3` to keep them on S3.
 
 ## Security
 
 Security is foundational, not bolted on.
 > [!IMPORTANT]
-> **Tenant Isolation:** A Global Eloquent Scope (`TenantScope`) implicitly appends `WHERE tenant_id = ?` to all relevant queries. This is reinforced at the database layer by **PostgreSQL Row-Level Security (RLS)**. RLS completely prevents access to cross-tenant data even if application-level checks are inadvertently bypassed. Under no circumstances should `withoutGlobalScope(TenantScope::class)` be executed outside of explicit Admin reporting CLI commands (which run under an explicitly bypassed RLS context).
+> **Tenant Isolation:** A Global Eloquent Scope (`TenantScope`) implicitly appends `WHERE tenant_id = ?` to all relevant queries. This is reinforced at the database layer by **PostgreSQL Row-Level Security (RLS)**. RLS completely prevents access to cross-tenant data even if application-level checks are inadvertently bypassed. Under no circumstances should `withoutGlobalScope(TenantScope::class)` be executed outside of explicit Admin reporting CLI commands.
+>
+> **Two database logins:** the app connects as `DB_USERNAME`, which can only read and write rows and is always subject to RLS. Work that must see every tenant (migrations, seeding, background jobs that start without a tenant) runs through `PostgresRlsManager::executeBypassed()` on the `pgsql_system` connection, which logs in as `DB_SYSTEM_USERNAME`, a role with `BYPASSRLS`. Nothing the app's login can run in SQL turns RLS off. Run migrations with `php artisan migrate --database=pgsql_system`. The local Docker setup creates both logins (`docker/postgres/initdb`), and neither is a superuser. That script runs only on an empty database volume.
 
 - **Idempotency**: `IdempotencyMiddleware` guards all POST/PUT/PATCH/DELETE endpoints to prevent double-billing and replay attacks.
 - **IDOR Protection**: Resources are strictly bounded by Tenant IDs preventing cross-tenant URL manipulation.

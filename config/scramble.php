@@ -145,6 +145,13 @@ return [
         RestrictedDocsAccess::class,
     ],
 
+    /*
+     * The docs are always open in the local environment. Elsewhere they are
+     * open only when this is true (the viewApiDocs gate in
+     * AppServiceProvider), because they list every endpoint and field.
+     */
+    'public' => (bool) env('API_DOCS_PUBLIC', false),
+
     'extensions' => [],
 
     /*

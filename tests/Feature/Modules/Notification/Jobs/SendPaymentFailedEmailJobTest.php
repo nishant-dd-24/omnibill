@@ -24,7 +24,7 @@ test('it sends payment failed email and logs success', function () {
 
     $job = new SendPaymentFailedEmailJob($tenant->id, $invoice->id);
     app()->instance(CurrentTenant::class, new CurrentTenant($tenant->id));
-    $job->handle();
+    app()->call([$job, 'handle']);
 
     Mail::assertSent(PaymentFailedMailable::class, function ($mail) use ($customer, $invoice) {
         return $mail->hasTo($customer->email) &&
@@ -54,7 +54,7 @@ test('it logs failure and throws exception if email fails', function () {
     $job = new SendPaymentFailedEmailJob($tenant->id, $invoice->id);
     app()->instance(CurrentTenant::class, new CurrentTenant($tenant->id));
 
-    expect(fn () => $job->handle())->toThrow(Exception::class, 'Mail server down');
+    expect(fn () => app()->call([$job, 'handle']))->toThrow(Exception::class, 'Mail server down');
 
     $log = NotificationLog::where('tenant_id', $tenant->id)
         ->where('customer_id', $customer->id)

@@ -18,8 +18,6 @@ class UserController extends Controller
 {
     use AuthorizesRequests;
 
-    public function __construct(private readonly CreateUser $createUser) {}
-
     public function index(): AnonymousResourceCollection
     {
         $this->authorize('viewAny', User::class);
@@ -29,7 +27,7 @@ class UserController extends Controller
         return UserResource::collection($users);
     }
 
-    public function store(StoreUserRequest $request): UserResource
+    public function store(StoreUserRequest $request, CreateUser $createUser): UserResource
     {
         $this->authorize('create', User::class);
 
@@ -40,7 +38,7 @@ class UserController extends Controller
         /** @var string $password */
         $password = $request->validated('password');
 
-        $user = $this->createUser->execute(
+        $user = $createUser->execute(
             $name,
             $email,
             $password,

@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\DB;
 
 return new class extends Migration
 {
+    /** @var list<string> */
     private array $tenantTables = [
         'users',
         'tenant_settings',
@@ -39,17 +40,18 @@ return new class extends Migration
                 // Force RLS even for the table owner (Laravel connection user)
                 DB::statement("ALTER TABLE {$table} FORCE ROW LEVEL SECURITY;");
 
-                // Create a unified policy for all operations
-                // The current_setting(..., true) makes it return null instead of erroring if not set.
-                // It safely handles nullable tenant_id columns (like audit_logs, outbox_events).
+                // One policy for all operations. current_setting(..., true)
+                // returns null instead of failing when the setting is unset,
+                // so a row is hidden unless the bypass switch is on or its
+                // tenant_id matches the session's tenant. A row with no
+                // tenant_id is seen only with the bypass switch on. (The
+                // bypass switch is removed by a later migration.)
                 $policy = <<<SQL
                     CREATE POLICY tenant_isolation_policy ON {$table}
                         FOR ALL
                         TO PUBLIC
                         USING (
                             current_setting('omnibill.bypass_rls', true) = 'on'
-                            OR 
-                            (tenant_id IS NULL AND current_setting('omnibill.bypass_rls', true) = 'on')
                             OR
                             (tenant_id IS NOT NULL AND tenant_id = NULLIF(current_setting('omnibill.current_tenant_id', true), '')::uuid)
                         );
@@ -71,6 +73,7 @@ SQL;
         DB::transaction(function () {
             foreach ($this->tenantTables as $table) {
                 DB::statement("DROP POLICY IF EXISTS tenant_isolation_policy ON {$table};");
+                DB::statement("ALTER TABLE {$table} NO FORCE ROW LEVEL SECURITY;");
                 DB::statement("ALTER TABLE {$table} DISABLE ROW LEVEL SECURITY;");
             }
         });

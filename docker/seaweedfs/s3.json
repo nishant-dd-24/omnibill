@@ -1,0 +1,14 @@
+{
+  "identities": [
+    {
+      "name": "omnibill",
+      "credentials": [
+        {
+          "accessKey": "omnibill",
+          "secretKey": "secretpassword"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

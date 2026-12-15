@@ -4,133 +4,112 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\IdentityAccess\Domain\Models\User;
+use Modules\Shared\Domain\Context\CurrentTenant;
 use Modules\Shared\Domain\Scopes\TenantScope;
-use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
+use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
+use Modules\Shared\Infrastructure\Jobs\TenantAwareJob;
 
 uses(RefreshDatabase::class);
 
-it('enforces row level security at the database layer', function () {
-    // Only run this test if using Postgres
+beforeEach(function () {
     if (DB::getDriverName() !== 'pgsql') {
-        $this->markTestSkipped('RLS tests require PostgreSQL.');
+        $this->markTestSkipped('Row level security needs PostgreSQL: run composer test:pgsql.');
     }
 
-    $rlsManager = app(PostgresRlsManager::class);
+    // Test setup runs as the system role, which sees every tenant.
+    $this->tenantAId = (string) Str::uuid();
+    $this->tenantBId = (string) Str::uuid();
+    DB::table('tenants')->insert([
+        ['id' => $this->tenantAId, 'name' => 'Tenant A', 'slug' => 'tenant-a', 'created_at' => now(), 'updated_at' => now()],
+        ['id' => $this->tenantBId, 'name' => 'Tenant B', 'slug' => 'tenant-b', 'created_at' => now(), 'updated_at' => now()],
+    ]);
+    User::factory()->create(['tenant_id' => $this->tenantAId, 'email' => 'a@example.com']);
+    User::factory()->create(['tenant_id' => $this->tenantBId, 'email' => 'b@example.com']);
+    expect(User::withoutGlobalScope(TenantScope::class)->count())->toBe(2);
+});
 
-    // We must bypass RLS initially to set up test data since we don't have a tenant context yet
-    $rlsManager->executeBypassed(function () {
-        // Create Tenant A and User A
-        $tenantAId = (string) Str::uuid();
-        DB::table('tenants')->insert(['id' => $tenantAId, 'name' => 'Tenant A', 'created_at' => now(), 'updated_at' => now()]);
+/**
+ * @return list<string>
+ */
+function visibleEmails(): array
+{
+    return array_map(fn ($u) => $u->email, DB::select('SELECT email FROM users ORDER BY email'));
+}
 
-        $userA = User::factory()->create([
-            'tenant_id' => $tenantAId,
-            'email' => 'a@example.com',
-        ]);
+it('shows the app role only the current tenant\'s rows', function () {
+    $rls = app(PostgresRlsManager::class);
 
-        // Create Tenant B and User B
-        $tenantBId = (string) Str::uuid();
-        DB::table('tenants')->insert(['id' => $tenantBId, 'name' => 'Tenant B', 'created_at' => now(), 'updated_at' => now()]);
+    $this->asAppRole(function () use ($rls) {
+        $rls->setTenantContext($this->tenantAId);
 
-        $userB = User::factory()->create([
-            'tenant_id' => $tenantBId,
-            'email' => 'b@example.com',
-        ]);
+        expect(visibleEmails())->toBe(['a@example.com'])
+            ->and(User::withoutGlobalScope(TenantScope::class)->pluck('email')->all())->toBe(['a@example.com'])
+            ->and(DB::update('UPDATE users SET name = ? WHERE email = ?', ['Hacked', 'b@example.com']))->toBe(0)
+            ->and(DB::delete('DELETE FROM users WHERE email = ?', ['b@example.com']))->toBe(0);
 
-        // Assert they both exist
-        expect(User::withoutGlobalScope(TenantScope::class)->count())->toBeGreaterThanOrEqual(2);
+        $insert = fn () => DB::transaction(fn () => DB::insert(
+            'INSERT INTO users (id, tenant_id, name, email, password) VALUES (?, ?, ?, ?, ?)',
+            [(string) Str::uuid(), $this->tenantBId, 'Hacker', 'hacker@example.com', 'secret'],
+        ));
+        expect($insert)->toThrow(Exception::class, 'row-level security');
     });
+});
 
-    // Test 1: Set context to Tenant A
-    $tenantAId = DB::table('tenants')->where('name', 'Tenant A')->value('id');
-    $tenantBId = DB::table('tenants')->where('name', 'Tenant B')->value('id');
-    $rlsManager->setTenantContext($tenantAId);
+it('shows the app role nothing without a tenant', function () {
+    $rls = app(PostgresRlsManager::class);
 
-    // SELECT
-    $rawUsers = DB::select('SELECT * FROM users');
-    $hasTenantB = false;
-    foreach ($rawUsers as $u) {
-        if ($u->email === 'b@example.com') {
-            $hasTenantB = true;
-        }
-    }
-    expect($hasTenantB)->toBeFalse();
+    $this->asAppRole(function () use ($rls) {
+        $rls->setTenantContext($this->tenantAId);
+        $rls->clearTenantContext();
 
-    $eloquentUsers = User::withoutGlobalScope(TenantScope::class)->get();
-    $hasTenantB = false;
-    foreach ($eloquentUsers as $u) {
-        if ($u->email === 'b@example.com') {
-            $hasTenantB = true;
-        }
-    }
-    expect($hasTenantB)->toBeFalse();
+        expect(visibleEmails())->toBe([])
+            ->and(DB::update('UPDATE users SET name = ?', ['Hacked']))->toBe(0)
+            ->and(DB::delete('DELETE FROM users'))->toBe(0);
+    });
+});
 
-    // UPDATE: Attempt to update Tenant B's user while in Tenant A's context
-    // This should affect 0 rows because Tenant B's rows are invisible to Tenant A.
-    $updatedCount = DB::update('UPDATE users SET name = ? WHERE email = ?', ['Hacked', 'b@example.com']);
-    expect($updatedCount)->toBe(0);
+it('ignores the old bypass setting', function () {
+    $this->asAppRole(function () {
+        DB::statement("SET omnibill.bypass_rls = 'on'");
 
-    // DELETE: Attempt to delete Tenant B's user
-    $deletedCount = DB::delete('DELETE FROM users WHERE email = ?', ['b@example.com']);
-    expect($deletedCount)->toBe(0);
+        expect(visibleEmails())->toBe([])
+            ->and(DB::delete('DELETE FROM users'))->toBe(0);
+    });
+});
 
-    // INSERT: Attempt to insert a user for Tenant B while in Tenant A's context
-    // PostgreSQL RLS WITH CHECK will block this if the policy is configured for ALL
-    // Our policy is: (tenant_id = current_tenant_id)
-    $insertException = null;
-    try {
-        DB::transaction(function () use ($tenantBId) {
-            DB::insert('INSERT INTO users (id, tenant_id, name, email, password) VALUES (?, ?, ?, ?, ?)', [
-                (string) Str::uuid(),
-                $tenantBId, // using Tenant B's ID
-                'Hacker',
-                'hacker@example.com',
-                'secret',
-            ]);
+it('lets executeBypassed see and change every tenant\'s rows', function () {
+    $rls = app(PostgresRlsManager::class);
+
+    $this->asAppRole(function () use ($rls) {
+        $rls->executeBypassed(function () {
+            expect(visibleEmails())->toBe(['a@example.com', 'b@example.com'])
+                ->and(DB::update('UPDATE users SET name = ? WHERE email = ?', ['AdminUpdated', 'b@example.com']))->toBe(1)
+                ->and(DB::delete('DELETE FROM users WHERE email = ?', ['b@example.com']))->toBe(1);
         });
-    } catch (Exception $e) {
-        $insertException = $e;
-    }
-    expect($insertException)->not->toBeNull()
-        ->and($insertException->getMessage())->toContain('row-level security');
 
-    // Test 2: Clear context (Simulate forgotten context or raw CLI access)
-    $rlsManager->clearTenantContext();
+        // Back on the app's connection, the tenant rules apply again.
+        expect(visibleEmails())->toBe([]);
+    });
+});
 
-    // Query using Eloquent bypassing scope should return NOTHING from tenant tables because bypass_rls is off
-    $noContextUsers = User::withoutGlobalScope(TenantScope::class)->get();
-    expect($noContextUsers->count())->toBe(0);
+class RlsTestNoopTenantJob extends TenantAwareJob
+{
+    public function handle(): void {}
+}
 
-    // UPDATE/DELETE without context should affect 0 rows
-    $updatedCountNoContext = DB::update('UPDATE users SET name = ?', ['Hacked']);
-    expect($updatedCountNoContext)->toBe(0);
+it('keeps the tenant rules after a job runs inside a tenant\'s work', function () {
+    $rls = app(PostgresRlsManager::class);
 
-    $deletedCountNoContext = DB::delete('DELETE FROM users');
-    expect($deletedCountNoContext)->toBe(0);
+    $this->asAppRole(function () use ($rls) {
+        app()->instance(CurrentTenant::class, new CurrentTenant($this->tenantAId));
+        $rls->setTenantContext($this->tenantAId);
 
-    // Test 3: Bypass RLS (Simulate Super Admin)
-    $rlsManager->executeBypassed(function () {
-        $allUsers = User::withoutGlobalScope(TenantScope::class)->get();
-        // Should find both user A and user B
-        $foundA = false;
-        $foundB = false;
-        foreach ($allUsers as $u) {
-            if ($u->email === 'a@example.com') {
-                $foundA = true;
-            }
-            if ($u->email === 'b@example.com') {
-                $foundB = true;
-            }
-        }
-        expect($foundA)->toBeTrue();
-        expect($foundB)->toBeTrue();
+        // A job run straight away, as the sync queue and dispatch_sync do.
+        dispatch_sync(new RlsTestNoopTenantJob($this->tenantAId));
 
-        // UPDATE should now work
-        $updated = DB::update('UPDATE users SET name = ? WHERE email = ?', ['AdminUpdated', 'b@example.com']);
-        expect($updated)->toBe(1);
+        expect(visibleEmails())->toBe(['a@example.com']);
 
-        // DELETE should now work
-        $deleted = DB::delete('DELETE FROM users WHERE email = ?', ['b@example.com']);
-        expect($deleted)->toBe(1);
+        app()->forgetInstance(CurrentTenant::class);
+        $rls->clearTenantContext();
     });
 });

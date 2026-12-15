@@ -3,13 +3,15 @@
 declare(strict_types=1);
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Modules\Customer\Application\Services\CustomerDirectory;
 use Modules\Customer\Domain\Models\Customer;
 use Modules\IdentityAccess\Domain\Models\User;
+use Modules\Invoice\Application\Services\InvoiceDirectory;
 use Modules\Invoice\Domain\Models\Invoice;
+use Modules\Payment\Application\Adapters\BillingGatewayInterface;
 use Modules\Payment\Application\Services\InitiatePaymentService;
 use Modules\Payment\Domain\Models\Payment;
 use Modules\Shared\Domain\Context\CurrentTenant;
-use Modules\Subscription\Application\Adapters\BillingGatewayInterface;
 use Modules\Tenant\Domain\Models\Tenant;
 
 uses(RefreshDatabase::class);
@@ -45,7 +47,7 @@ it('initiates payment and returns client secret', function () {
             ->andReturn('pi_abc123_secret_xyz789');
     });
 
-    $service = new InitiatePaymentService($mockGateway);
+    $service = new InitiatePaymentService($mockGateway, app(CustomerDirectory::class), app(InvoiceDirectory::class));
     $clientSecret = $service->execute($invoice->id);
 
     expect($clientSecret)->toBe('pi_abc123_secret_xyz789');
@@ -102,7 +104,7 @@ it('creates stripe customer if stripe_id is null', function () {
             ->andReturn('pi_def456_secret_wxy123');
     });
 
-    $service = new InitiatePaymentService($mockGateway);
+    $service = new InitiatePaymentService($mockGateway, app(CustomerDirectory::class), app(InvoiceDirectory::class));
     $clientSecret = $service->execute($invoice->id);
 
     expect($clientSecret)->toBe('pi_def456_secret_wxy123');
@@ -118,7 +120,7 @@ it('throws exception if invoice is not open', function () {
         'status' => 'draft',
     ]);
 
-    $service = new InitiatePaymentService($this->mock(BillingGatewayInterface::class));
+    $service = new InitiatePaymentService($this->mock(BillingGatewayInterface::class), app(CustomerDirectory::class), app(InvoiceDirectory::class));
 
     expect(fn () => $service->execute($invoice->id))->toThrow(InvalidArgumentException::class);
 });

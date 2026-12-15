@@ -22,7 +22,7 @@ it('finalizes a draft invoice', function () {
         ->and($invoice->finalized_at)->not->toBeNull();
 
     Event::assertDispatched(InvoiceFinalized::class, function ($event) use ($invoice) {
-        return $event->invoice->id === $invoice->id;
+        return $event->invoiceId === $invoice->id;
     });
 });
 

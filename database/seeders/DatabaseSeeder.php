@@ -6,8 +6,8 @@ use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\User;
+use Modules\Shared\Infrastructure\Database\PostgresRlsManager;
 use Modules\Tenant\Domain\Models\Tenant;
-use Modules\Tenant\Infrastructure\Database\PostgresRlsManager;
 
 class DatabaseSeeder extends Seeder
 {

@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Gate;
 use Laravel\Telescope\IncomingEntry;
 use Laravel\Telescope\Telescope;
 use Laravel\Telescope\TelescopeApplicationServiceProvider;
+use Modules\IdentityAccess\Domain\Enums\Role;
 use Modules\IdentityAccess\Domain\Models\User;
 
 class TelescopeServiceProvider extends TelescopeApplicationServiceProvider
@@ -56,10 +57,11 @@ class TelescopeServiceProvider extends TelescopeApplicationServiceProvider
      */
     protected function gate(): void
     {
+        // Super admins only, the same rule as Pulse. These dashboards use the
+        // web (session) login, which the API does not offer yet, so outside
+        // local development they stay closed until one is added.
         Gate::define('viewTelescope', function (?User $user = null) {
-            return in_array($user?->email, [
-                //
-            ]);
+            return $user !== null && $user->hasRole(Role::SUPER_ADMIN);
         });
     }
 }

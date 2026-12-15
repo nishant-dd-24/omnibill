@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Route;
 use Modules\Customer\Http\Controllers\CustomerController;
 use Modules\IdentityAccess\Http\Controllers\AuthController;
@@ -14,11 +15,11 @@ use Modules\Subscription\Http\Controllers\CatalogController;
 use Modules\Subscription\Http\Controllers\SubscriptionController;
 use Modules\Webhook\Http\Controllers\StripeWebhookController;
 use Modules\Webhook\Http\Controllers\TenantWebhookConfigController;
-use Spatie\Health\Http\Controllers\HealthCheckJsonResultsController;
 
 Route::prefix('v1')->group(function () {
-    Route::get('/health', HealthCheckJsonResultsController::class);
-    Route::post('/login', [AuthController::class, 'login']);
+    // Runs the health checks, so each address may call it 30 times a minute.
+    Route::get('/health', HealthController::class)->middleware('throttle:30,1');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 
     // Webhooks
     Route::post('/webhooks/stripe', StripeWebhookController::class);

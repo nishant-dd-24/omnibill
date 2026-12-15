@@ -20,6 +20,22 @@ class StripeWebhookControllerTest extends TestCase
         config(['services.stripe.webhook_secret' => 'whsec_test_secret']);
     }
 
+    public function test_services_config_reads_the_webhook_secret_from_env(): void
+    {
+        // The controller reads services.stripe.webhook_secret; the shipped config
+        // must fill that key from STRIPE_WEBHOOK_SECRET, not some other key.
+        $_ENV['STRIPE_WEBHOOK_SECRET'] = $_SERVER['STRIPE_WEBHOOK_SECRET'] = 'whsec_from_env';
+
+        try {
+            /** @var array{stripe: array<string, mixed>} $services */
+            $services = require base_path('config/services.php');
+        } finally {
+            unset($_ENV['STRIPE_WEBHOOK_SECRET'], $_SERVER['STRIPE_WEBHOOK_SECRET']);
+        }
+
+        $this->assertSame('whsec_from_env', $services['stripe']['webhook_secret'] ?? null);
+    }
+
     public function test_it_handles_valid_webhook_and_dispatches_job(): void
     {
         Queue::fake();
