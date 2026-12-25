@@ -59,7 +59,7 @@ OmniBill is a **modular monolith** organized along Domain-Driven Design (DDD) li
 - **Outbox table**: events a company should hear about are written to `outbox_events`, and a dispatcher sends them every minute. The row is written just after the commit, so a crash in between can lose that one webhook.
 
 ```mermaid
-flowchart LR
+flowchart TB
     stripe["Stripe"] -->|"signed webhook"| intake["Webhook intake<br/>verify, store once"]
     intake -->|"queued job"| pay["Payment"]
     pay -->|"events"| inv["Invoice"]
