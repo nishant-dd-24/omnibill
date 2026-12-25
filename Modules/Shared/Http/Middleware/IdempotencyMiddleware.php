@@ -7,10 +7,13 @@ namespace Modules\Shared\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Modules\Shared\Domain\Context\CurrentTenant;
 use Symfony\Component\HttpFoundation\Response;
 
 class IdempotencyMiddleware
 {
+    public function __construct(private readonly CurrentTenant $currentTenant) {}
+
     /**
      * Handle an incoming request.
      *
@@ -24,7 +27,14 @@ class IdempotencyMiddleware
             return $next($request);
         }
 
-        $cacheKey = 'idempotency:'.$idempotencyKey;
+        // Clients choose their own keys, so two of them can pick the same one.
+        // The company and user keep each caller's stored replies apart.
+        $cacheKey = implode(':', [
+            'idempotency',
+            $this->currentTenant->id() ?? 'no-tenant',
+            $request->user()->id ?? 'guest',
+            $idempotencyKey,
+        ]);
 
         if (Cache::has($cacheKey)) {
             $cached = Cache::get($cacheKey);
