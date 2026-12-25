@@ -1,7 +1,7 @@
 # OmniBill
 
 <div align="center">
-  <p><strong>Enterprise-Grade Multi-Tenant SaaS Billing Platform</strong></p>
+  <p><strong>Multi-tenant SaaS billing API with tenant isolation enforced by PostgreSQL</strong></p>
 
   [![PHP Version](https://img.shields.io/badge/PHP-8.4-777BB4.svg?logo=php)](https://php.net)
   [![Laravel Version](https://img.shields.io/badge/Laravel-13-FF2D20.svg?logo=laravel)](https://laravel.com)
@@ -14,47 +14,63 @@
 
 ## Project Overview
 
-OmniBill is a high-performance, strictly isolated, multi-tenant billing engine built on the Laravel 13 framework. 
+OmniBill is a multi-tenant billing API built on Laravel 13. It keeps plans, subscriptions, invoices and payments for many companies in one PostgreSQL database, takes payments through Stripe, and tells each company about billing events through signed webhooks. It puts correctness and auditability ahead of early optimization.
 
-Designed for SaaS organizations processing complex recurring revenue models, OmniBill acts as an isolated financial ledger and subscription orchestrator. It acts as an abstraction layer over Stripe, prioritizing **correctness, maintainability, and auditability** over premature optimization. The system is designed to handle thousands of tenants securely, enforcing strict data isolation while orchestrating complex asynchronous payment workflows.
+> **Status:** pre-release, not yet run in production. The billing, tenant isolation and webhook tests pass in CI on PostgreSQL 15. Before a first release: a payment through Stripe test mode, a check of the Docker build, a browser login for the Horizon, Telescope and Pulse dashboards, and a real address for backup failure e-mails.
 
-> **Status**: 🟡 **In development, not yet production ready.** The billing flow (subscriptions, renewals, invoices, Stripe payments, webhooks) works and is tested, but it has not run in production. Before a first release: a payment through Stripe test mode, a check of the Docker build, a browser login for the Horizon, Telescope and Pulse dashboards, and a real address for backup failure e-mails.
+## How tenants are kept apart
+
+Two independent layers. The application adds the tenant to every query, and PostgreSQL checks it again with a login that cannot switch the check off.
+
+```mermaid
+flowchart LR
+    req["API request<br/>or tenant job"] --> scope["TenantScope<br/>adds tenant_id to each query"]
+    scope --> app["App login<br/>DB_USERNAME"]
+    app --> rls{"Row-Level Security<br/>on tenant tables"}
+    rls -->|"own rows only"| data[("Tenant tables")]
+    sys["Stripe event intake,<br/>outbox dispatcher"] --> bypass["PostgresRlsManager::<br/>executeBypassed()"]
+    bypass --> syslogin["System login<br/>DB_SYSTEM_USERNAME, BYPASSRLS"]
+    migrate["Migrations, seeding"] --> syslogin
+    syslogin --> data
+```
+
+If no tenant is set, `TenantScope` returns nothing. Neither login is a superuser in the Docker and CI setups.
 
 ## Key Features
 
 The system is compartmentalized into strict Bounded Contexts representing discrete business capabilities:
 
-- **Identity & RBAC**: API token-based authentication using Laravel Sanctum with strict Role-Based Access Control and Global Super Admin capabilities.
-- **Defense-in-Depth Multi-Tenancy**: Complete horizontal logical isolation. Every financial query is implicitly scoped to the active tenant via global Eloquent scopes. This is backed by an independent database-level layer of **PostgreSQL Row-Level Security (RLS)** which guarantees tenant isolation even in the event of an application logic bug.
-- **Customer & Catalog Management**: Highly customizable Subscription Plans, Features, and Pricing schemas synced synchronously.
-- **Subscription Engine**: Orchestration of recurring subscription states (Active, Canceled, Past Due) driven by secure webhooks.
-- **Invoice Engine**: Immutable financial ledgers. Invoices enforce strict immutability once transitioned out of `Draft` state.
-- **Payment State Machines**: Complex Dunning flows, webhook-driven payment retries, and asynchronous tracking of Payment Intents.
-- **Robust Operations**: Surgical Cache-Aside architecture, automated Spatie DB Backups, Laravel Pulse observability, and deterministic IDOR protection.
+- **Identity and roles**: token login with Laravel Sanctum, tenant roles, and a super admin role for platform tasks.
+- **Multi-tenancy**: a global Eloquent scope, backed by **PostgreSQL Row-Level Security (RLS)** that still applies when application code misses the scope.
+- **Catalog**: plans, features and prices, with a cached plan list.
+- **Subscriptions**: hourly renewal, with status changes driven by payment results.
+- **Invoices**: line items cannot be changed or deleted once an invoice leaves `draft`. Credit notes handle corrections.
+- **Payments**: Stripe payment intents, a payment state machine, and a daily dunning run that asks for a failed payment again.
+- **Webhooks**: Stripe events are verified and stored once. Outbound webhooks are signed and retried.
+- **Operations**: scheduled database backups, health checks, and Laravel Pulse.
 
 ## Architecture
 
-OmniBill employs a **Modular Monolith** architecture governed by Domain-Driven Design (DDD).
+OmniBill is a **modular monolith** organized along Domain-Driven Design (DDD) lines.
 
-- **Strict Boundaries**: Modules (`Tenant`, `IdentityAccess`, `Subscription`, `Invoice`, `Payment`) are explicitly isolated.
-- **CQRS**: Commands (Mutations) and Queries (Reads) are separated via discrete Application Services.
-- **Event-Driven Workflows**: Modules communicate asynchronously using the **Transactional Outbox Pattern** instead of distributed database transactions, guaranteeing cross-module event delivery even during external network failures.
+- **Nine modules**: `Customer`, `IdentityAccess`, `Invoice`, `Notification`, `Payment`, `Shared`, `Subscription`, `Tenant` and `Webhook`.
+- **Checked boundaries**: a module may use only another module's application services, contracts, data objects and domain events. `tests/Arch/ModuleBoundaryTest.php` enforces it.
+- **Domain events**: modules react to each other through events raised after the database transaction commits.
+- **Outbox table**: events a company should hear about are written to `outbox_events`, and a dispatcher sends them every minute. The row is written just after the commit, so a crash in between can lose that one webhook.
 
 ```mermaid
-flowchart TD
-    API[API Gateway / REST] --> Auth[Identity & Middleware]
-    Auth --> M_TEN[Tenant Module]
-    Auth --> M_SUB[Subscription Module]
-    Auth --> M_INV[Invoice Module]
-    Auth --> M_PAY[Payment Module]
-    
-    M_SUB -.-> Outbox[(Outbox Events)]
-    M_INV -.-> Outbox
-    M_PAY -.-> Outbox
-    
-    Outbox --> Queue[Redis Background Queue]
-    Queue --> Webhooks[Stripe / Outbound Webhooks]
-    Queue --> Notification[Email / PDF]
+flowchart LR
+    stripe["Stripe"] -->|"signed webhook"| intake["Webhook intake<br/>verify, store once"]
+    intake -->|"queued job"| pay["Payment"]
+    pay -->|"events"| inv["Invoice"]
+    inv -->|"events"| sub["Subscription"]
+    inv -->|"asks for payment"| pay
+    sub -->|"events"| inv
+    inv -->|"events"| mail["E-mail and PDF jobs"]
+    inv -->|"events"| outbox[("outbox_events")]
+    sub -->|"events"| outbox
+    outbox -->|"every minute"| deliver["Delivery job<br/>signed, 3 tries"]
+    deliver --> company["Company's webhook URL"]
 ```
 
 ## Tech Stack
@@ -83,7 +99,6 @@ omnibill/
 │   ├── Invoice/              # Invoices, Line Items, Credit Notes
 │   ├── Notification/         # Dispatched email and system notifications
 │   ├── Payment/              # Transactions, Stripe Intents
-│   ├── Queue/                # Background job structures
 │   ├── Shared/               # Cross-cutting concerns (Context, Exceptions)
 │   ├── Subscription/         # Plans, Catalogs, Active Subscriptions
 │   ├── Tenant/               # Multi-tenancy, RLS Scopes, Settings
@@ -98,7 +113,7 @@ omnibill/
 
 ## Getting Started
 
-Frictionless developer onboarding is a priority. OmniBill is containerized out of the box using **Docker Compose**.
+The whole stack runs with **Docker Compose**.
 
 ### Prerequisites
 - Docker & Docker Compose
@@ -136,7 +151,7 @@ Stop everything with `docker compose down`. Nothing in the stack starts by itsel
 
 ## Development Workflow
 
-We enforce strict quality gates before any code is merged to `main`. 
+CI runs formatting, static analysis and the full test suite on every push to any branch.
 
 ### Testing
 OmniBill uses [Pest](https://pestphp.com/) for its elegant, expectation-based testing API.
@@ -163,15 +178,15 @@ docker compose exec app vendor/bin/phpstan analyse
 
 ## API Documentation
 
-OmniBill utilizes **Scramble** to automatically generate OpenAPI documentation directly from source code and docblocks, completely eliminating documentation drift.
+OmniBill utilizes **Scramble** to automatically generate OpenAPI documentation directly from source code and docblocks.
 
 - **Local UI:** Start the application and navigate to `http://localhost:8000/docs/api`.
 - **Access:** the docs are always open when `APP_ENV=local`. In any other environment they are closed unless `API_DOCS_PUBLIC=true`.
-- **Exported Schema:** A static `openapi.json` is generated on every successful CI/CD deployment.
+- **Exported Schema:** CI exports `openapi.json` on every push to `main` and keeps it as a build artifact.
 
 ## Operations & Observability
 
-OmniBill is built for production operations (Phase 6 implementation):
+What is in place for running it:
 - **Laravel Pulse** (`/pulse`), **Horizon** (`/horizon`) and **Telescope** (`/telescope`): queue, slow query and business metric (MRR) dashboards. Locally (`APP_ENV=local`) anyone can open them. Elsewhere only super admins may, and the dashboards use the browser (session) login, which OmniBill does not have yet: the API uses tokens. So on a server they stay closed for now; `php artisan horizon:status` and `php artisan health:list` work there.
 - **Spatie Health Checks**: checks PostgreSQL, Redis, the queues and the Stripe API. `GET /api/v1/health` is public and returns only `{"status": "ok" | "failing", "checked_at": ...}` (30 calls a minute per address); `php artisan health:list` shows each check's result.
 - **Context Tracing**: Fully threaded `correlation_id` and `tenant_id` propagation across standard logs, queues, and HTTP boundaries.
@@ -181,11 +196,11 @@ OmniBill is built for production operations (Phase 6 implementation):
 
 Security is foundational, not bolted on.
 > [!IMPORTANT]
-> **Tenant Isolation:** A Global Eloquent Scope (`TenantScope`) implicitly appends `WHERE tenant_id = ?` to all relevant queries. This is reinforced at the database layer by **PostgreSQL Row-Level Security (RLS)**. RLS completely prevents access to cross-tenant data even if application-level checks are inadvertently bypassed. Under no circumstances should `withoutGlobalScope(TenantScope::class)` be executed outside of explicit Admin reporting CLI commands.
+> **Tenant Isolation:** A Global Eloquent Scope (`TenantScope`) implicitly appends `WHERE tenant_id = ?` to all relevant queries. This is reinforced at the database layer by **PostgreSQL Row-Level Security (RLS)**. RLS still applies when an application-level check is missed. Under no circumstances should `withoutGlobalScope(TenantScope::class)` be executed outside of explicit Admin reporting CLI commands.
 >
 > **Two database logins:** the app connects as `DB_USERNAME`, which can only read and write rows and is always subject to RLS. Work that must see every tenant (migrations, seeding, background jobs that start without a tenant) runs through `PostgresRlsManager::executeBypassed()` on the `pgsql_system` connection, which logs in as `DB_SYSTEM_USERNAME`, a role with `BYPASSRLS`. Nothing the app's login can run in SQL turns RLS off. Run migrations with `php artisan migrate --database=pgsql_system`. The local Docker setup creates both logins (`docker/postgres/initdb`), and neither is a superuser. That script runs only on an empty database volume.
 
-- **Idempotency**: `IdempotencyMiddleware` guards all POST/PUT/PATCH/DELETE endpoints to prevent double-billing and replay attacks.
+- **Idempotency**: subscription changes, invoice finalization and credit notes accept an `Idempotency-Key` header. A repeat within 24 hours gets the first response back.
 - **IDOR Protection**: Resources are strictly bounded by Tenant IDs preventing cross-tenant URL manipulation.
 
 ## Deep-Dive Documentation
