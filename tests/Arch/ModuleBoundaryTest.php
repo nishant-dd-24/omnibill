@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /*
- * The module rule (GEMINI.md, "Modular Monolith"): modules communicate only
+ * The module rule of the modular monolith: modules communicate only
  * through Application Services and Domain Events, never through direct model
  * access.
  *
