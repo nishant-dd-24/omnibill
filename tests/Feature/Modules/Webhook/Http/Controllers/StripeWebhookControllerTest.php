@@ -103,6 +103,31 @@ class StripeWebhookControllerTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_it_fails_closed_when_webhook_secret_is_not_configured(): void
+    {
+        Queue::fake();
+        config(['services.stripe.webhook_secret' => null]);
+
+        $payload = json_encode([
+            'id' => 'evt_unconfigured_secret',
+            'type' => 'payment_intent.succeeded',
+        ]);
+
+        $response = $this->call('POST', '/api/v1/webhooks/stripe', [], [], [], [
+            'HTTP_Stripe-Signature' => 'unused',
+            'CONTENT_TYPE' => 'application/json',
+        ], $payload);
+
+        $response->assertStatus(500);
+        $response->assertJson(['error' => 'Webhook secret not configured']);
+
+        $this->assertDatabaseMissing('webhook_events', [
+            'provider_event_id' => 'evt_unconfigured_secret',
+        ]);
+
+        Queue::assertNothingPushed();
+    }
+
     public function test_it_handles_duplicate_events_idempotently(): void
     {
         Queue::fake();
